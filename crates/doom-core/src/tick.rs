@@ -333,8 +333,10 @@ mod tests {
         fixed::FRACUNIT,
         game::tests::{room, PLAYER},
         info::S_PISTOL,
+        items::{WP_CHAINSAW, WP_PISTOL},
         mobj::VIEWHEIGHT,
         pspr::PS_WEAPON,
+        random::Random,
         spec::{Button, ButtonPart},
     };
 
@@ -477,6 +479,28 @@ mod tests {
         assert_eq!((g.players[1].cards[0], g.players[1].weaponowned[2]), (true, true));
         assert_eq!((g.players[0].cards[0], g.players[0].weaponowned[2]), (false, false));
         assert_eq!((g.thinkers.mobjs().count(), g.who), (count, 1));
+    }
+
+    #[test]
+    fn who_starts_a_level_first_is_heard_from_where_the_listener_was() {
+        // The first player is put into the level before the second, who
+        // listens, and starts at (64, 64) with a chainsaw.
+        let next_random = |x, weapon| {
+            let mut g = together(&[], &[0; 8]);
+            g.players[0].readyweapon = weapon;
+            let listener = g.players[1].mo.unwrap();
+            g.thinkers[listener].x = x * FRACUNIT;
+            g.random.clear();
+            g.load_level().unwrap();
+            // A sound that is heard has taken the first number.
+            g.random.m_random()
+        };
+        let mut random = Random::default();
+        let [first, second] = [random.m_random(), random.m_random()];
+        assert_eq!(next_random(64 + 1000, WP_CHAINSAW), second);
+        // Too far from there, though near the listener's new place.
+        assert_eq!(next_random(64 + 1300, WP_CHAINSAW), first);
+        assert_eq!(next_random(64 + 1000, WP_PISTOL), first);
     }
 
     #[test]

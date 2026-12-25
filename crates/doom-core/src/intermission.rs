@@ -89,6 +89,9 @@ pub struct Intermission {
     pub(crate) times: [(i32, i32); 2],
     /// The same for a game of more players, in place of `parts` and `times`.
     pub(crate) net: Option<NetStats>,
+    /// `dofrags`: somebody killed somebody else, or died by an accident, in
+    /// this level or in one before it.
+    pub(crate) frags: bool,
 }
 
 /// The statistics of a game of more players.
@@ -97,8 +100,6 @@ pub struct NetStats {
     /// Each player's number, `cnt_kills`, `cnt_items`, `cnt_secret` and
     /// `cnt_frags`, and what they count up to.
     pub(crate) rows: Vec<(usize, [(i32, i32); 4])>,
-    /// `dofrags`: somebody killed somebody else, or died by an accident.
-    pub(crate) frags: bool,
 }
 
 impl NetStats {
@@ -175,7 +176,7 @@ impl Intermission {
             sounds[1] = Some(if frags { SFX_PLDETH } else { SFX_BAREXP });
         }
         self.step += usize::from(done);
-        if done && self.step == 7 && self.net.as_ref().is_some_and(|net| !net.frags) {
+        if done && self.step == 7 && self.net.is_some() && !self.frags {
             self.step = 9;
         }
         sounds
@@ -284,10 +285,14 @@ impl Game {
                 ];
                 (who, parts.map(|(_, end)| (0, end)))
             };
-            let rows: Vec<_> = self.who_plays().map(row).collect();
-            let frags = rows.iter().fold(0_i32, |sum, (_, row)| sum.wrapping_add(row[3].1)) != 0;
-            NetStats { rows, frags }
+            NetStats {
+                rows: self.who_plays().map(row).collect(),
+            }
         });
+        // The original adds to what the last level left here, 0 or 1.
+        let rows = net.iter().flat_map(|net| &net.rows);
+        let before = i32::from(self.intermission.as_ref().is_some_and(|i| i.frags));
+        let frags = rows.fold(before, |sum, (_, row)| sum.wrapping_add(row[3].1)) != 0;
         // `WI_Start`
         let mut intermission = Intermission {
             episode: (!commercial).then_some(self.episode as usize - 1),
@@ -310,6 +315,7 @@ impl Game {
             ],
             times: [(-1, self.leveltime / TICRATE), (-1, par)],
             net,
+            frags,
         };
         intermission.start_anims(&mut self.random);
         self.intermission = Some(intermission);
@@ -487,6 +493,27 @@ mod tests {
         // The original does not take it away before the next map.
         g.do_completed().unwrap();
         assert!(g.intermission.as_ref().unwrap().pointer_on);
+    }
+
+    #[test]
+    fn the_column_of_frags_stays_for_the_next_levels() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        // Each accident is one frag less.
+        let mut shown = |netgame, accidents| {
+            g.netgame = netgame;
+            g.players[0].frags[0] = accidents;
+            g.do_completed().unwrap();
+            g.intermission.as_ref().unwrap().frags
+        };
+        assert!(!shown(true, 0));
+        assert!(shown(true, 2));
+        assert!(shown(true, 0));
+        // Also after a game of one player, which has no such column.
+        assert!(shown(false, 0));
+        assert!(shown(true, 0));
+        // One accident takes away the 1 that was left.
+        assert!(!shown(true, 1));
     }
 
     #[test]
