@@ -12,6 +12,7 @@ mod opl;
 pub mod opl3;
 pub mod random;
 pub mod tables;
+pub mod wad;
 
 use case::Case;
 
@@ -28,11 +29,11 @@ pub enum Failure {
 pub type LoadWad<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
 
 /// Run one case in one mode and return the text that `refdoom` writes for it.
-pub fn run(mode: &str, case: &Case, _wad: LoadWad) -> Result<String, Failure> {
+pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
     // Each port task fills in one or more arms.
     match mode {
         "math" => math::run(case),
-        "wad" => Err(Failure::NotImplemented("wad")),
+        "wad" => wad::run(case, load),
         "tables" => Err(Failure::NotImplemented("tables")),
         "gfx" => Err(Failure::NotImplemented("gfx")),
         "map" => Err(Failure::NotImplemented("map")),
