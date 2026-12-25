@@ -18,6 +18,12 @@ pub const BOXRIGHT: usize = 3;
 
 /// `ML_TWOSIDED`, a flag of a line.
 pub const ML_TWOSIDED: i16 = 4;
+/// `ML_DONTPEGTOP`: the upper texture hangs from the ceiling.
+pub const ML_DONTPEGTOP: i16 = 8;
+/// `ML_DONTPEGBOTTOM`: the lower or middle texture stands on the floor.
+pub const ML_DONTPEGBOTTOM: i16 = 16;
+/// `ML_MAPPED`: the player has seen the line, so the automap shows it.
+pub const ML_MAPPED: i16 = 256;
 
 /// In a node's child: the rest is the number of a subsector.
 pub const NF_SUBSECTOR: u16 = 0x8000;
