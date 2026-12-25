@@ -62,7 +62,7 @@ impl Game {
         }
         let kind = usize::try_from(ammo).ok().filter(|&kind| kind < NUMAMMO);
         let kind = kind.ok_or_else(|| format!("P_GiveAmmo: bad type {ammo}"))?;
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         let old = player.ammo[kind];
         if old == player.maxammo[kind] {
             return Ok(false);
@@ -99,9 +99,22 @@ impl Game {
     /// `P_GiveWeapon`, with some ammunition: less with one that a monster
     /// dropped. Whether the player took anything.
     fn give_weapon(&mut self, weapon: usize, dropped: bool) -> Result<bool, Stop> {
+        if self.netgame && !dropped {
+            // It stays for the others.
+            if !self.players[self.who].weaponowned[weapon] {
+                self.players[self.who].bonuscount += BONUSADD;
+                self.players[self.who].weaponowned[weapon] = true;
+                self.give_ammo(self.defs.weaponinfo[weapon].ammo, 2)?;
+                self.players[self.who].pendingweapon = weapon;
+                if self.who == self.console {
+                    self.start_sound(SoundOrigin::Nowhere, SFX_WPNUP);
+                }
+            }
+            return Ok(false);
+        }
         let clips = if dropped { 1 } else { 2 };
         let gave_ammo = self.give_ammo(self.defs.weaponinfo[weapon].ammo, clips)?;
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         let gave_weapon = !player.weaponowned[weapon];
         if gave_weapon {
             player.weaponowned[weapon] = true;
@@ -113,17 +126,17 @@ impl Game {
     /// The health of the player and of the thing that is played, which are not
     /// the same.
     fn set_health(&mut self, health: i32) {
-        self.player.health = health;
+        self.players[self.who].health = health;
         let mo = self.player_mo();
         self.thinkers[mo].health = health;
     }
 
     /// `P_GiveBody`: health, up to 100. Whether the player needed any.
     fn give_body(&mut self, num: i32) -> bool {
-        if self.player.health >= MAXHEALTH {
+        if self.players[self.who].health >= MAXHEALTH {
             return false;
         }
-        self.set_health(self.player.health.wrapping_add(num).min(MAXHEALTH));
+        self.set_health(self.players[self.who].health.wrapping_add(num).min(MAXHEALTH));
         true
     }
 
@@ -142,10 +155,10 @@ impl Game {
                 self.give_body(100);
                 1
             }
-            _ if self.player.powers[power] != 0 => return false,
+            _ if self.players[self.who].powers[power] != 0 => return false,
             _ => 1,
         };
-        self.player.powers[power] = tics;
+        self.players[self.who].powers[power] = tics;
         true
     }
 
@@ -156,6 +169,11 @@ impl Game {
         special: ThinkerId,
         toucher: ThinkerId,
     ) -> Result<(), Stop> {
+        let who = self.thinkers[toucher].player.unwrap_or(self.who);
+        self.as_player(who, |game| game.take(special, toucher))
+    }
+
+    fn take(&mut self, special: ThinkerId, toucher: ThinkerId) -> Result<(), Stop> {
         let (item, mo) = (&self.thinkers[special], &self.thinkers[toucher]);
         let delta = item.z.wrapping_sub(mo.z);
         // Out of reach, or a sliding body.
@@ -166,11 +184,11 @@ impl Game {
         let counts = item.flags & MF_COUNTITEM != 0;
         let sprite = item.sprite;
         let misc = self.defs.misc;
-        let (health, commercial) = (self.player.health, self.mode == GameMode::Commercial);
+        let (health, commercial) = (self.players[self.who].health, self.mode == GameMode::Commercial);
 
         let (taken, message) = match sprite {
-            SPR_ARM1 => (self.player.give_armor(misc.green_armor_class), GOTARMOR),
-            SPR_ARM2 => (self.player.give_armor(misc.blue_armor_class), GOTMEGA),
+            SPR_ARM1 => (self.players[self.who].give_armor(misc.green_armor_class), GOTARMOR),
+            SPR_ARM2 => (self.players[self.who].give_armor(misc.blue_armor_class), GOTMEGA),
 
             // These go over 100%.
             SPR_BON1 => {
@@ -178,7 +196,7 @@ impl Game {
                 (true, GOTHTHBONUS)
             }
             SPR_BON2 => {
-                let player = &mut self.player;
+                let player = &mut self.players[self.who];
                 player.armorpoints = player.armorpoints.wrapping_add(1).min(misc.max_armor);
                 if player.armortype == 0 {
                     player.armortype = 1;
@@ -193,7 +211,7 @@ impl Game {
             SPR_MEGA if !commercial => (false, GOTMSPHERE),
             SPR_MEGA => {
                 self.set_health(misc.megasphere_health);
-                self.player.give_armor(2);
+                self.players[self.who].give_armor(2);
                 (true, GOTMSPHERE)
             }
 
@@ -208,7 +226,7 @@ impl Game {
             SPR_MEDI => {
                 let taken = self.give_body(25);
                 // The original asks too late: with a medikit nobody has less.
-                let message = if self.player.health < 25 {
+                let message = if self.players[self.who].health < 25 {
                     GOTMEDINEED
                 } else {
                     GOTMEDIKIT
@@ -219,8 +237,8 @@ impl Game {
             SPR_PINV => (self.give_power(PW_INVULNERABILITY), GOTINVUL),
             SPR_PSTR => {
                 self.give_power(PW_STRENGTH);
-                if self.player.readyweapon != WP_FIST {
-                    self.player.pendingweapon = WP_FIST;
+                if self.players[self.who].readyweapon != WP_FIST {
+                    self.players[self.who].pendingweapon = WP_FIST;
                 }
                 (true, GOTBERSERK)
             }
@@ -238,9 +256,9 @@ impl Game {
             SPR_SHEL => (self.give_ammo(AM_SHELL, 1)?, GOTSHELLS),
             SPR_SBOX => (self.give_ammo(AM_SHELL, 5)?, GOTSHELLBOX),
             SPR_BPAK => {
-                if !self.player.backpack {
-                    self.player.maxammo = self.player.maxammo.map(|n| n.wrapping_mul(2));
-                    self.player.backpack = true;
+                if !self.players[self.who].backpack {
+                    self.players[self.who].maxammo = self.players[self.who].maxammo.map(|n| n.wrapping_mul(2));
+                    self.players[self.who].backpack = true;
                 }
                 for ammo in 0..NUMAMMO as i32 {
                     self.give_ammo(ammo, 1)?;
@@ -283,29 +301,35 @@ impl Game {
         card: usize,
         message: &str,
     ) -> Result<(), Stop> {
-        if !self.player.cards[card] {
+        if !self.players[self.who].cards[card] {
             self.tell(message);
         }
-        self.player.give_card(card);
-        self.pick_up(special, counts, SFX_ITEMUP);
+        self.players[self.who].give_card(card);
+        // Keys stay for the others.
+        if !self.netgame {
+            self.pick_up(special, counts, SFX_ITEMUP);
+        }
         Ok(())
     }
 
     /// The end of `P_TouchSpecialThing`, when something was picked up.
     fn pick_up(&mut self, special: ThinkerId, counts: bool, sound: i32) {
-        self.player.itemcount += i32::from(counts);
+        self.players[self.who].itemcount += i32::from(counts);
         self.remove_mobj(special);
-        self.player.bonuscount += BONUSADD;
-        self.start_sound(SoundOrigin::Nowhere, sound);
+        self.players[self.who].bonuscount += BONUSADD;
+        if self.who == self.console {
+            self.start_sound(SoundOrigin::Nowhere, sound);
+        }
     }
 
     /// Shows the player a message, or what the game data has in its place.
     pub(crate) fn tell(&mut self, message: &str) {
-        self.player.message = Some(self.defs.strings.get(message).into());
+        self.players[self.who].message = Some(self.defs.strings.get(message).into());
     }
 
-    /// `P_KillMobj`. The counts of who killed whom are for more players.
-    fn kill_mobj(&mut self, target: ThinkerId) -> Result<(), Stop> {
+    /// `P_KillMobj`
+    fn kill_mobj(&mut self, source: Option<ThinkerId>, target: ThinkerId) -> Result<(), Stop> {
+        let killer = source.and_then(|s| self.thinkers[s].player);
         let mobj = &mut self.thinkers[target];
         mobj.flags &= !(MF_SHOOTABLE | MF_FLOAT | MF_SKULLFLY);
         if mobj.kind != MT_SKULL {
@@ -314,14 +338,21 @@ impl Game {
         mobj.flags |= MF_CORPSE | MF_DROPOFF;
         mobj.height >>= 2;
         // Alone, the player is credited with every death.
-        self.player.killcount += i32::from(mobj.flags & MF_COUNTKILL != 0);
+        let credited = killer.or((!self.netgame).then_some(0));
+        if let Some(killer) = credited.filter(|_| mobj.flags & MF_COUNTKILL != 0) {
+            self.players[killer].killcount += 1;
+        }
         let (kind, health, x, y) = (mobj.kind, mobj.health, mobj.x, mobj.y);
-        if mobj.player {
+        if let Some(victim) = mobj.player {
             mobj.flags &= !MF_SOLID;
-            self.player.state = PlayerState::Dead;
-            self.drop_weapon()?;
+            // Who dies by an accident is to blame for it.
+            if let Some(killer) = killer.or(source.is_none().then_some(victim)) {
+                self.players[killer].frags[victim] += 1;
+            }
+            self.players[victim].state = PlayerState::Dead;
+            self.as_player(victim, Game::drop_weapon)?;
             // Nobody dies on the map.
-            if self.automap.active {
+            if victim == self.console && self.automap.active {
                 self.stop_automap()?;
             }
         }
@@ -370,14 +401,14 @@ impl Game {
         if mobj.flags & MF_SKULLFLY != 0 {
             (mobj.momx, mobj.momy, mobj.momz) = (0, 0, 0);
         }
-        let is_player = mobj.player;
-        if is_player && self.skill == SK_BABY {
+        let victim = mobj.player;
+        if victim.is_some() && self.skill == SK_BABY {
             damage >>= 1;
         }
 
         // The chainsaw does not push, so that the victim stays in reach.
-        let by_player = culprit.is_some_and(|(_, player)| player);
-        let saw = by_player && self.player.readyweapon == WP_CHAINSAW;
+        let by_player = culprit.and_then(|(_, player)| player);
+        let saw = by_player.is_some_and(|p| self.players[p].readyweapon == WP_CHAINSAW);
         if let Some((x, y, z)) = from.filter(|_| mobj.flags & MF_NOCLIP == 0 && !saw) {
             let mut angle = point_to_angle2(x, y, mobj.x, mobj.y);
             let mass = self.defs.mobjinfo[mobj.kind].mass;
@@ -397,8 +428,8 @@ impl Game {
             mobj.momy = mobj.momy.wrapping_add(fixed::mul(thrust, FINESINE[angle]));
         }
 
-        if is_player {
-            let player = &mut self.player;
+        if let Some(victim) = victim {
+            let player = &mut self.players[victim];
             // The end of the first episode does not kill.
             let sector = self.level.subsectors[mobj.subsector].sector;
             if self.level.sectors[sector].special == 11 && damage >= mobj.health {
@@ -425,7 +456,7 @@ impl Game {
 
         mobj.health = mobj.health.wrapping_sub(damage);
         if mobj.health <= 0 {
-            return self.kill_mobj(target);
+            return self.kill_mobj(source, target);
         }
 
         let kind = mobj.kind;
@@ -483,36 +514,36 @@ mod tests {
         g.set_health(20);
         // A medikit, whose special message never comes.
         assert!(touch(&mut g, MT_MISC11));
-        let message = g.player.message.take();
+        let message = g.players[g.who].message.take();
         assert_eq!(message.as_deref(), Some(GOTMEDIKIT));
-        assert_eq!((g.player.health, g.player.bonuscount), (45, BONUSADD));
+        assert_eq!((g.players[g.who].health, g.players[g.who].bonuscount), (45, BONUSADD));
     }
 
     #[test]
     fn a_weapon_brings_ammunition_and_comes_up() {
         let (mut g, _) = start();
         assert!(touch(&mut g, MT_SHOTGUN));
-        assert_eq!(g.player.pendingweapon, WP_SHOTGUN);
-        assert_eq!(g.player.ammo[AM_SHELL as usize], 8);
+        assert_eq!(g.players[g.who].pendingweapon, WP_SHOTGUN);
+        assert_eq!(g.players[g.who].ammo[AM_SHELL as usize], 8);
         // A second one is worth its shells.
         assert!(touch(&mut g, MT_SHOTGUN));
-        assert_eq!(g.player.ammo[AM_SHELL as usize], 16);
-        g.player.ammo = g.player.maxammo;
+        assert_eq!(g.players[g.who].ammo[AM_SHELL as usize], 16);
+        g.players[g.who].ammo = g.players[g.who].maxammo;
         assert!(!touch(&mut g, MT_SHOTGUN));
     }
 
     #[test]
     fn armor_takes_its_part_until_it_is_used_up() {
         let (mut g, id) = start();
-        g.player.give_armor(1);
-        g.player.armorpoints = 15;
+        g.players[g.who].give_armor(1);
+        g.players[g.who].armorpoints = 15;
         g.damage_mobj(id, None, None, 30).unwrap();
-        assert_eq!((g.player.health, g.player.armorpoints), (80, 5));
+        assert_eq!((g.players[g.who].health, g.players[g.who].armorpoints), (80, 5));
         g.damage_mobj(id, None, None, 30).unwrap();
-        let p = &g.player;
+        let p = &g.players[g.who];
         assert_eq!((p.health, p.armorpoints, p.armortype), (55, 0, 0));
         g.damage_mobj(id, None, None, 60).unwrap();
-        assert_eq!((g.player.health, g.player.state), (0, PlayerState::Dead));
+        assert_eq!((g.players[g.who].health, g.players[g.who].state), (0, PlayerState::Dead));
         // The thing that is played knows how dead it is.
         assert_eq!(g.thinkers[id].health, -5);
     }

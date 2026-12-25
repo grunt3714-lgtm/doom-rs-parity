@@ -141,7 +141,7 @@ impl Game {
                 let ids: Vec<_> = self.thinkers.iter().map(|(id, _)| id).collect();
                 for id in ids {
                     let victim = self.thinkers.mobj(id);
-                    if victim.is_some_and(|m| m.flags & MF_SHOOTABLE != 0 && !m.player) {
+                    if victim.is_some_and(|m| m.flags & MF_SHOOTABLE != 0 && m.player.is_none()) {
                         self.damage_mobj(id, None, Some(player), 10000)?;
                     }
                 }
@@ -189,28 +189,30 @@ fn dump(game: &Game, out: &mut String) -> fmt::Result {
     let (gamestate, paused) = (game.gamestate as i32, i32::from(game.paused));
     writeln!(out, "G {gamestate} {skill} {episode} {map} {leveltime} {paused}")?;
 
-    let p = &game.player;
-    write!(out, "P 0")?;
-    let mut put = |n: i32| write!(out, " {n}");
-    put(p.state as i32)?;
-    put(p.health)?;
-    put(p.armorpoints)?;
-    put(p.armortype)?;
-    put(p.readyweapon as i32)?;
-    put(p.pendingweapon as i32)?;
-    put(p.refire)?;
-    p.ammo.into_iter().try_for_each(&mut put)?;
-    p.powers.into_iter().try_for_each(&mut put)?;
-    p.cards.into_iter().map(i32::from).try_for_each(&mut put)?;
-    let counts = [p.killcount, p.itemcount, p.secretcount, p.damagecount, p.bonuscount];
-    counts.into_iter().try_for_each(&mut put)?;
-    let looks = [p.extralight, p.fixedcolormap, p.cheats, p.viewz, p.viewheight, p.bob];
-    looks.into_iter().try_for_each(&mut put)?;
-    for s in &p.psprites {
-        let psprite = [s.state.unwrap_or(-1), s.tics, s.sx, s.sy];
-        psprite.into_iter().try_for_each(&mut put)?;
+    for who in game.who_plays() {
+        let p = &game.players[who];
+        write!(out, "P {who}")?;
+        let mut put = |n: i32| write!(out, " {n}");
+        put(p.state as i32)?;
+        put(p.health)?;
+        put(p.armorpoints)?;
+        put(p.armortype)?;
+        put(p.readyweapon as i32)?;
+        put(p.pendingweapon as i32)?;
+        put(p.refire)?;
+        p.ammo.into_iter().try_for_each(&mut put)?;
+        p.powers.into_iter().try_for_each(&mut put)?;
+        p.cards.into_iter().map(i32::from).try_for_each(&mut put)?;
+        let counts = [p.killcount, p.itemcount, p.secretcount, p.damagecount, p.bonuscount];
+        counts.into_iter().try_for_each(&mut put)?;
+        let looks = [p.extralight, p.fixedcolormap, p.cheats, p.viewz, p.viewheight, p.bob];
+        looks.into_iter().try_for_each(&mut put)?;
+        for s in &p.psprites {
+            let psprite = [s.state.unwrap_or(-1), s.tics, s.sx, s.sy];
+            psprite.into_iter().try_for_each(&mut put)?;
+        }
+        writeln!(out)?;
     }
-    writeln!(out)?;
     if game.gamestate != GameState::Level {
         return Ok(());
     }

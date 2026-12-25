@@ -36,7 +36,7 @@ impl Game {
     fn calc_height(&mut self) {
         let mo = self.player_mo();
         let mo = &self.thinkers[mo];
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         // The weapon swings with this in the air, too.
         let speed = fixed::mul(mo.momx, mo.momx).wrapping_add(fixed::mul(mo.momy, mo.momy));
         player.bob = (speed >> 2).min(MAXBOB);
@@ -82,7 +82,7 @@ impl Game {
 
     /// `P_MovePlayer`
     fn move_player(&mut self) -> Result<(), Stop> {
-        let cmd = self.player.cmd;
+        let cmd = self.players[self.who].cmd;
         let id = self.player_mo();
         let mo = &mut self.thinkers[id];
         let turn = i32::from(cmd.angleturn) << FRACBITS;
@@ -105,7 +105,7 @@ impl Game {
     /// `P_DeathThink`: the player falls down and turns to the killer.
     fn death_think(&mut self) -> Result<(), Stop> {
         self.move_psprites()?;
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         if player.viewheight > 6 * FRACUNIT {
             player.viewheight -= FRACUNIT;
         }
@@ -115,7 +115,7 @@ impl Game {
         self.calc_height();
 
         let id = self.player_mo();
-        let attacker = self.player.attacker.filter(|&a| a != id);
+        let attacker = self.players[self.who].attacker.filter(|&a| a != id);
         let mut fades = true;
         if let Some(killer) = attacker {
             let Mobj { x, y, .. } = self.thinkers[killer];
@@ -131,11 +131,11 @@ impl Game {
                 mo.angle = mo.angle.wrapping_add(turn);
             }
         }
-        if fades && self.player.damagecount != 0 {
-            self.player.damagecount -= 1;
+        if fades && self.players[self.who].damagecount != 0 {
+            self.players[self.who].damagecount -= 1;
         }
-        if self.player.cmd.buttons & BT_USE != 0 {
-            self.player.state = PlayerState::Reborn;
+        if self.players[self.who].cmd.buttons & BT_USE != 0 {
+            self.players[self.who].state = PlayerState::Reborn;
         }
         Ok(())
     }
@@ -144,7 +144,7 @@ impl Game {
     pub(crate) fn player_think(&mut self) -> Result<(), Stop> {
         let id = self.player_mo();
         let mo = &mut self.thinkers[id];
-        if self.player.cheats & CF_NOCLIP != 0 {
+        if self.players[self.who].cheats & CF_NOCLIP != 0 {
             mo.flags |= MF_NOCLIP;
         } else {
             mo.flags &= !MF_NOCLIP;
@@ -152,14 +152,14 @@ impl Game {
 
         // The chainsaw pulls forward.
         if mo.flags & MF_JUSTATTACKED != 0 {
-            let cmd = &mut self.player.cmd;
+            let cmd = &mut self.players[self.who].cmd;
             cmd.angleturn = 0;
             cmd.forwardmove = (0xc800 / 512) as i8;
             cmd.sidemove = 0;
             mo.flags &= !MF_JUSTATTACKED;
         }
 
-        if self.player.state == PlayerState::Dead {
+        if self.players[self.who].state == PlayerState::Dead {
             return self.death_think();
         }
 
@@ -176,18 +176,18 @@ impl Game {
             self.player_in_special_sector(sector)?;
         }
 
-        if self.player.cmd.buttons & BT_SPECIAL != 0 {
-            self.player.cmd.buttons = 0;
+        if self.players[self.who].cmd.buttons & BT_SPECIAL != 0 {
+            self.players[self.who].cmd.buttons = 0;
         }
-        let buttons = self.player.cmd.buttons;
+        let buttons = self.players[self.who].cmd.buttons;
         if buttons & BT_CHANGE != 0 {
             self.change_weapon(usize::from((buttons & BT_WEAPONMASK) >> BT_WEAPONSHIFT));
         }
         if buttons & BT_USE == 0 {
-            self.player.usedown = false;
-        } else if !self.player.usedown {
+            self.players[self.who].usedown = false;
+        } else if !self.players[self.who].usedown {
             self.use_lines()?;
-            self.player.usedown = true;
+            self.players[self.who].usedown = true;
         }
 
         self.move_psprites()?;
@@ -198,7 +198,7 @@ impl Game {
     /// The change of weapon that a number key asks for. It happens when the
     /// weapon is ready.
     fn change_weapon(&mut self, mut new: usize) {
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         // Two keys stand for two weapons each.
         if new == WP_FIST
             && player.weaponowned[WP_CHAINSAW]
@@ -222,7 +222,7 @@ impl Game {
 
     /// Counts down powers and flashes, at the end of the player's tic.
     fn run_down_powers(&mut self, id: ThinkerId) {
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         // This one counts up, to fade the red.
         if player.powers[PW_STRENGTH] != 0 {
             player.powers[PW_STRENGTH] = player.powers[PW_STRENGTH].wrapping_add(1);

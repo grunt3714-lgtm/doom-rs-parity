@@ -145,6 +145,17 @@ impl Field for Option<i32> {
     }
 }
 
+impl Field for Option<usize> {
+    fn blank() -> Self {
+        None
+    }
+    fn pass(&mut self, file: &mut File) {
+        let mut number = self.map(|n| n as i32);
+        number.pass(file);
+        *self = number.and_then(|n| usize::try_from(n).ok());
+    }
+}
+
 /// A structure: the fields in the file, and those that loading does not need.
 macro_rules! fields {
     ($kind:ident: $($field:ident)*; $($rest:ident: $value:expr),*) => {
@@ -181,7 +192,7 @@ fields!(Player: state cmd viewz viewheight deltaviewheight bob health armorpoint
     cards backpack readyweapon pendingweapon weaponowned ammo maxammo attackdown usedown cheats
     refire killcount itemcount secretcount didsecret damagecount bonuscount extralight
     fixedcolormap psprites;
-    mo: None, message: None, attacker: None);
+    mo: None, message: None, attacker: None, frags: [0; 4]);
 fields!(TicCmd: forwardmove sidemove angleturn buttons;);
 fields!(Psprite: state tics sx sy;);
 fields!(Sector: floorheight ceilingheight floorpic ceilingpic lightlevel special tag;

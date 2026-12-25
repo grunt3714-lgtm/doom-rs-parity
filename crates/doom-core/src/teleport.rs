@@ -44,9 +44,10 @@ impl Game {
         }
         let mobj = &mut self.thinkers[thing];
         mobj.z = mobj.floorz;
-        let (z, is_player) = (mobj.z, mobj.player);
-        if is_player {
-            self.player.viewz = z.wrapping_add(self.player.viewheight);
+        let (z, is_player) = (mobj.z, mobj.player.is_some());
+        if let Some(player) = mobj.player {
+            let player = &mut self.players[player];
+            player.viewz = z.wrapping_add(player.viewheight);
         }
 
         let fine = (angle >> ANGLETOFINESHIFT) as usize;

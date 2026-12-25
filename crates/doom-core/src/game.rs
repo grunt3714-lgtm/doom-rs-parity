@@ -1,6 +1,6 @@
 //! The game: its data, the player and the level being played. Here is how a
-//! game and a level start (`g_game.c`, `P_SetupLevel` in `p_setup.c`), for
-//! one player.
+//! game and a level start (`g_game.c`, `P_SetupLevel` in `p_setup.c`),
+//! for one player, or for more who play together in a demo.
 
 use crate::{
     anims::PicAnims,
@@ -13,7 +13,7 @@ use crate::{
     intermission::{FinaleStage, Intermission},
     input::Input,
     items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
-    level::{self, Level},
+    level::{self, Level, MapThing},
     maputl::{Divline, Opening},
     menu::Menu,
     movement::Move,
@@ -192,6 +192,8 @@ pub struct Player {
     pub killcount: i32,
     pub itemcount: i32,
     pub secretcount: i32,
+    /// How often this player killed each of the players.
+    pub frags: [i32; MAXPLAYERS],
     /// Has been to the secret level.
     pub didsecret: bool,
     pub message: Option<String>,
@@ -220,6 +222,7 @@ impl Player {
             killcount: self.killcount,
             itemcount: self.itemcount,
             secretcount: self.secretcount,
+            frags: self.frags,
             ..Player::default()
         };
         self.weaponowned[WP_FIST] = true;
@@ -227,6 +230,13 @@ impl Player {
         self.ammo[AM_CLIP as usize] = defs.misc.initial_bullets;
     }
 }
+
+/// `MAXPLAYERS`
+pub const MAXPLAYERS: usize = 4;
+/// `playeringame` when the first player is alone.
+const ALONE: [bool; MAXPLAYERS] = [true, false, false, false];
+/// `BODYQUESIZE`: so many bodies of players who came back stay in a level.
+pub const BODYQUESIZE: usize = 32;
 
 /// The state of the game. Errors of its methods are the original's fatal
 /// errors.
@@ -281,8 +291,8 @@ pub struct Game {
     pub clock: i32,
     pub gametic: i32,
     pub paused: bool,
-    /// The player ran too fast (`turbodetected`).
-    pub turbodetected: bool,
+    /// The players who ran too fast (`turbodetected`).
+    pub turbodetected: [bool; MAXPLAYERS],
 
     pub random: Random,
     pub sound: Sound,
@@ -293,7 +303,28 @@ pub struct Game {
     pub sky_texture: usize,
     /// The flat that stands for the sky.
     pub sky_flat: i32,
-    pub player: Player,
+    pub players: [Player; MAXPLAYERS],
+    /// Which of them play (`playeringame`): more than the first only in a
+    /// demo.
+    pub in_game: [bool; MAXPLAYERS],
+    /// The player whose turn it is, or whose thing something happens to.
+    /// Between turns, `consoleplayer`.
+    pub who: usize,
+    /// `consoleplayer`: the one at this keyboard, or who recorded the demo.
+    pub console: usize,
+    /// `displayplayer`: the one whose view is shown.
+    pub view_player: usize,
+    /// `plyr` of the status bar and `plr` of the automap: `consoleplayer` when
+    /// the level started. It is another one after the end of a demo.
+    pub shown: usize,
+    /// More than one player can play. They share weapons and keys, and come
+    /// back to life without a new start of the level.
+    pub netgame: bool,
+    /// `playerstarts`
+    pub starts: [MapThing; MAXPLAYERS],
+    /// `bodyque`: the bodies of players who came back, and `bodyqueslot`.
+    pub bodies: [Option<ThinkerId>; BODYQUESIZE],
+    pub body_slot: usize,
 
     pub level: Level,
     pub thinkers: Thinkers,
@@ -396,7 +427,7 @@ impl Game {
             clock: 0,
             gametic: 0,
             paused: false,
-            turbodetected: false,
+            turbodetected: [false; MAXPLAYERS],
             random: Random::default(),
             sound: Sound::default(),
             skill: SK_BABY,
@@ -406,10 +437,19 @@ impl Game {
             sky_texture: 0,
             sky_flat: 0,
             // Not to start anew.
-            player: Player {
+            players: std::array::from_fn(|_| Player {
                 state: PlayerState::Live,
                 ..Player::default()
-            },
+            }),
+            in_game: ALONE,
+            who: 0,
+            console: 0,
+            view_player: 0,
+            shown: 0,
+            netgame: false,
+            starts: Default::default(),
+            bodies: [None; BODYQUESIZE],
+            body_slot: 0,
             level: Level::default(),
             thinkers: Thinkers::default(),
             leveltime: 0,
@@ -465,7 +505,9 @@ impl Game {
         self.random.clear();
         self.respawn_monsters = skill == SK_NIGHTMARE || self.respawn;
         self.set_monster_speed(skill);
-        self.player.state = PlayerState::Reborn;
+        for player in &mut self.players {
+            player.state = PlayerState::Reborn;
+        }
         self.usergame = true;
         self.demo = None;
         self.automap.active = false;
@@ -496,12 +538,20 @@ impl Game {
 
     /// `G_DoNewGame`
     pub(crate) fn do_new_game(&mut self) -> Result<(), Stop> {
+        self.leave_demo();
+        let (skill, episode, map) = self.new_game;
+        self.init_new(skill, episode, map)
+    }
+
+    /// After a demo the first player plays alone, by the usual rules.
+    pub(crate) fn leave_demo(&mut self) {
         self.demo = None;
         self.respawn = false;
         self.fast = false;
         self.nomonsters = false;
-        let (skill, episode, map) = self.new_game;
-        self.init_new(skill, episode, map)
+        self.netgame = false;
+        self.in_game = ALONE;
+        (self.console, self.who) = (0, 0);
     }
 
     /// Faster demons and fireballs in nightmare. Like the original's, this
@@ -529,18 +579,21 @@ impl Game {
         self.sky_flat = self.flats.num_for_name(&self.wad, sky)?;
         self.gamestate = GameState::Level;
         self.force_wipe = true;
-        self.turbodetected = false;
-        if self.player.state == PlayerState::Dead {
-            self.player.state = PlayerState::Reborn;
+        self.turbodetected = [false; MAXPLAYERS];
+        self.view_player = self.console;
+        self.body_slot = 0;
+        for player in &mut self.players {
+            if player.state == PlayerState::Dead {
+                player.state = PlayerState::Reborn;
+            }
+            player.frags = [0; MAXPLAYERS];
+            (player.killcount, player.itemcount, player.secretcount) = (0, 0, 0);
         }
 
         self.total_kills = 0;
         self.total_items = 0;
         self.total_secret = 0;
-        self.player.killcount = 0;
-        self.player.itemcount = 0;
-        self.player.secretcount = 0;
-        self.player.viewz = 1;
+        self.players[self.who].viewz = 1;
         self.leveltime = 0;
         self.start_level_sound();
         self.thinkers = Thinkers::default();
@@ -572,14 +625,30 @@ impl Game {
         self.action = GameAction::Completed;
     }
 
+    /// The numbers of the players who play.
+    pub(crate) fn who_plays(&self) -> impl Iterator<Item = usize> {
+        let in_game = self.in_game;
+        (0..MAXPLAYERS).filter(move |&i| in_game[i])
+    }
+
+    /// Does something as one of the players.
+    pub(crate) fn as_player<T>(&mut self, who: usize, act: impl FnOnce(&mut Game) -> T) -> T {
+        let before = std::mem::replace(&mut self.who, who);
+        let result = act(self);
+        self.who = before;
+        result
+    }
+
     /// The player's thing. There is one in every level.
     pub(crate) fn player_mo(&self) -> ThinkerId {
-        self.player.mo.expect("the level has a player")
+        self.players[self.who].mo.expect("the level has a player")
     }
 
     /// `P_LoadThings`
     fn load_things(&mut self, lump: usize) -> Result<(), Stop> {
-        self.player.mo = None;
+        for player in &mut self.players {
+            player.mo = None;
+        }
         for thing in level::load_things(&self.wad, lump)? {
             // The monsters of DOOM II. In DOOM the first of them ends the
             // list: nothing after it is spawned.
@@ -589,10 +658,10 @@ impl Game {
             }
             self.spawn_map_thing(thing)?;
         }
-        if self.player.mo.is_none() {
-            return Err("P_LoadThings: Player 1 start missing".to_string().into());
+        match self.who_plays().find(|&i| self.players[i].mo.is_none()) {
+            Some(i) => Err(format!("P_LoadThings: Player {} start missing", i + 1).into()),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -666,13 +735,13 @@ pub(crate) mod tests {
         let kinds: Vec<_> = g.thinkers.mobjs().map(|m| m.kind).collect();
         assert_eq!(kinds, [MT_PLAYER, MT_TROOP]);
 
-        let player = g.player.mo.unwrap();
+        let player = g.players[g.who].mo.unwrap();
         let imp = g.level.sectors[0].thinglist.unwrap();
         assert_eq!(g.level.blockmap.links, [Some(imp), None, None, None]);
         let m = g.thinkers.mobj(imp).unwrap();
         assert_eq!((m.snext, m.bnext, m.angle), (Some(player), Some(player), 0x4000_0000));
         assert_ne!(m.flags & MF_AMBUSH, 0);
-        assert_eq!((g.player.health, g.player.ammo), (100, [50, 0, 0, 0]));
+        assert_eq!((g.players[g.who].health, g.players[g.who].ammo), (100, [50, 0, 0, 0]));
 
         g.unset_thing_position(imp);
         assert_eq!(g.level.sectors[0].thinglist, Some(player));
@@ -765,7 +834,7 @@ pub(crate) mod tests {
             options: 7,
         };
         g.spawn_map_thing(far).unwrap();
-        assert!(g.level.sectors[0].thinglist > g.player.mo);
-        assert_eq!(g.level.blockmap.links[0], g.player.mo);
+        assert!(g.level.sectors[0].thinglist > g.players[g.who].mo);
+        assert_eq!(g.level.blockmap.links[0], g.players[g.who].mo);
     }
 }

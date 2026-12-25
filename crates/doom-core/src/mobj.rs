@@ -4,12 +4,13 @@
 use crate::{
     attack::MELEERANGE,
     fixed::{self, approx_distance, Fixed, FRACBITS, FRACUNIT},
-    game::{Game, GameMode, PlayerState, CF_NOMOMENTUM, SK_BABY, SK_NIGHTMARE, TICRATE},
+    game::{Game, GameAction, GameMode, PlayerState, BODYQUESIZE, CF_NOMOMENTUM, MAXPLAYERS},
+    game::{SK_BABY, SK_NIGHTMARE, TICRATE},
     info::*,
     level::MapThing,
     sounds::{SFX_OOF, SFX_TELEPT},
     stop::Stop,
-    tables::{finecosine, point_to_angle2, Angle, ANG45, ANGLETOFINESHIFT, FINESINE},
+    tables::{finecosine, point_to_angle2, Angle, ANG45, ANGLETOFINESHIFT, FINESINE, FINETANGENT},
     thinker::{Thinker, ThinkerId},
     sound::SoundOrigin,
 };
@@ -21,8 +22,6 @@ pub const ONCEILINGZ: Fixed = i32::MAX;
 
 /// `VIEWHEIGHT`
 pub const VIEWHEIGHT: Fixed = 41 * FRACUNIT;
-
-const MAXPLAYERS: i32 = 4;
 
 /// `MOBJ_CYCLE_LIMIT`: so many states in one tic are an endless loop.
 const MOBJ_CYCLE_LIMIT: u32 = 1_000_000;
@@ -75,7 +74,7 @@ pub struct Mobj {
     pub threshold: i32,
     /// Whether it is the player's. A level can hold more than one such thing;
     /// `Player::mo` is the one that is played.
-    pub player: bool,
+    pub player: Option<usize>,
     pub lastlook: i32,
     pub spawnpoint: MapThing,
     pub tracer: Option<ThinkerId>,
@@ -283,7 +282,7 @@ impl Game {
         }
         mobj.momx = mobj.momx.clamp(-MAXMOVE, MAXMOVE);
         mobj.momy = mobj.momy.clamp(-MAXMOVE, MAXMOVE);
-        let is_player = mobj.player;
+        let is_player = mobj.player.is_some();
 
         let (mut xmove, mut ymove) = (mobj.momx, mobj.momy);
         while xmove != 0 || ymove != 0 {
@@ -321,7 +320,7 @@ impl Game {
         }
 
         let mobj = &mut self.thinkers[id];
-        if is_player && self.player.cheats & CF_NOMOMENTUM != 0 {
+        if is_player && self.players[self.who].cheats & CF_NOMOMENTUM != 0 {
             (mobj.momx, mobj.momy) = (0, 0);
             return Ok(());
         }
@@ -339,7 +338,7 @@ impl Game {
             }
         }
 
-        let cmd = self.player.cmd;
+        let cmd = self.players[self.who].cmd;
         let pushed = is_player && (cmd.forwardmove != 0 || cmd.sidemove != 0);
         if slower_than(STOPSPEED) && !pushed {
             (mobj.momx, mobj.momy) = (0, 0);
@@ -361,8 +360,8 @@ impl Game {
         let target = self.thinkers[id].target.map(|t| &self.thinkers[t]);
         let target = target.map(|t| (t.x, t.y, t.z));
         let mobj = &mut self.thinkers[id];
-        let player = &mut self.player;
-        if mobj.player && mobj.z < mobj.floorz {
+        let player = &mut self.players[self.who];
+        if mobj.player.is_some() && mobj.z < mobj.floorz {
             // A step up is smooth for the eyes.
             let step = mobj.floorz.wrapping_sub(mobj.z);
             player.viewheight = player.viewheight.wrapping_sub(step);
@@ -395,7 +394,7 @@ impl Game {
                 mobj.momz = mobj.momz.wrapping_neg();
             }
             if mobj.momz < 0 {
-                if mobj.player && mobj.momz < -GRAVITY * 8 {
+                if mobj.player.is_some() && mobj.momz < -GRAVITY * 8 {
                     // The knees bend.
                     player.deltaviewheight = mobj.momz >> 3;
                     oof = true;
@@ -468,6 +467,11 @@ impl Game {
 
     /// `P_MobjThinker`
     pub(crate) fn mobj_think(&mut self, id: ThinkerId) -> Result<(), Stop> {
+        let who = self.thinkers[id].player.unwrap_or(self.who);
+        self.as_player(who, |game| game.move_mobj(id))
+    }
+
+    fn move_mobj(&mut self, id: ThinkerId) -> Result<(), Stop> {
         let mobj = &self.thinkers[id];
         if mobj.momx != 0 || mobj.momy != 0 || mobj.flags & MF_SKULLFLY != 0 {
             self.xy_movement(id)?;
@@ -541,7 +545,7 @@ impl Game {
             } else {
                 info.reactiontime
             },
-            lastlook: self.random.p_random() % MAXPLAYERS,
+            lastlook: self.random.p_random() % MAXPLAYERS as i32,
             ..Mobj::default()
         };
         let id = self.thinkers.add(Thinker::Mobj(Box::new(mobj)));
@@ -552,13 +556,16 @@ impl Game {
     /// `P_SpawnMapThing`. An unknown kind is a fatal error.
     pub fn spawn_map_thing(&mut self, thing: MapThing) -> Result<(), Stop> {
         match thing.kind {
-            // Nothing, the player, and starts for more players.
-            ..=0 => return Ok(()),
-            1 => return self.spawn_player(thing),
-            2..=4 | 11 => return Ok(()),
+            // Nothing, the players, and starts for deathmatch.
+            ..=0 | 11 => return Ok(()),
+            1..=4 => {
+                let who = thing.kind as usize - 1;
+                self.starts[who] = thing;
+                return self.spawn_player(who, thing);
+            }
             _ => {}
         }
-        if thing.options & MTF_MULTIPLAYER != 0 {
+        if thing.options & MTF_MULTIPLAYER != 0 && !self.netgame {
             return Ok(());
         }
         let skill_bit = match self.skill {
@@ -607,19 +614,23 @@ impl Game {
         Ok(())
     }
 
-    /// `P_SpawnPlayer`, for the only player.
-    fn spawn_player(&mut self, start: MapThing) -> Result<(), Stop> {
-        if self.player.state == PlayerState::Reborn {
-            self.player.reborn(&self.defs);
+    /// `P_SpawnPlayer`: a player starts here, if one with this number plays.
+    pub(crate) fn spawn_player(&mut self, who: usize, start: MapThing) -> Result<(), Stop> {
+        if !self.in_game[who] {
+            return Ok(());
+        }
+        if self.players[who].state == PlayerState::Reborn {
+            self.players[who].reborn(&self.defs);
         }
         let (x, y) = position(start);
         let id = self.spawn_mobj(x, y, ONFLOORZ, MT_PLAYER);
-        let player = &mut self.player;
-        if let Some(mobj) = self.thinkers.mobj_mut(id) {
-            mobj.angle = angle(start);
-            mobj.player = true;
-            mobj.health = player.health;
-        }
+        let player = &mut self.players[who];
+        let mobj = &mut self.thinkers[id];
+        // Each has another colour.
+        mobj.flags |= (who as i32) << MF_TRANSSHIFT;
+        mobj.angle = angle(start);
+        mobj.player = Some(who);
+        mobj.health = player.health;
         player.mo = Some(id);
         player.state = PlayerState::Live;
         player.refire = 0;
@@ -629,10 +640,67 @@ impl Game {
         player.extralight = 0;
         player.fixedcolormap = 0;
         player.viewheight = VIEWHEIGHT;
-        self.setup_psprites()?;
-        self.start_status();
-        self.start_messages();
+        self.as_player(who, Game::setup_psprites)?;
+        if who == self.console {
+            self.shown = who;
+            self.start_status();
+            self.start_messages();
+        }
         Ok(())
+    }
+
+    /// `G_DoReborn`: alone, the player starts the level from scratch. One of
+    /// more comes back at a start where nobody stands.
+    pub(crate) fn come_back(&mut self, who: usize) -> Result<(), Stop> {
+        if !self.netgame {
+            self.action = GameAction::LoadLevel;
+            return Ok(());
+        }
+        let body = self.players[who].mo.ok_or_else(|| "G_DoReborn: a player without a thing".to_string())?;
+        self.thinkers[body].player = None;
+        // The player's own start, the others, and the own one in any case.
+        for start in [who, 0, 1, 2, 3] {
+            if self.is_free_start(who, body, self.starts[start])? {
+                return self.spawn_player(who, self.starts[start]);
+            }
+        }
+        self.spawn_player(who, self.starts[who])
+    }
+
+    /// `G_CheckSpot`: whether the player could start here. If so, there is fog,
+    /// and the body stays, but not for ever.
+    fn is_free_start(
+        &mut self,
+        who: usize,
+        body: ThinkerId,
+        start: MapThing,
+    ) -> Result<bool, Stop> {
+        let (x, y) = position(start);
+        if !self.as_player(who, |game| game.check_position(body, x, y))? {
+            return Ok(false);
+        }
+        let slot = self.body_slot % BODYQUESIZE;
+        if self.body_slot >= BODYQUESIZE {
+            if let Some(old) = self.bodies[slot] {
+                self.remove_mobj(old);
+            }
+        }
+        self.bodies[slot] = Some(body);
+        self.body_slot += 1;
+
+        let sector = self.level.subsectors[self.level.point_in_subsector(x, y)].sector;
+        let z = self.level.sectors[sector].floorheight;
+        let (dx, dy) = fog_direction(start.angle)?;
+        let fog = self.spawn_mobj(
+            x.wrapping_add(dx.wrapping_mul(20)),
+            y.wrapping_add(dy.wrapping_mul(20)),
+            z,
+            MT_TFOG,
+        );
+        if self.players[self.console].viewz != 1 {
+            self.start_sound(SoundOrigin::Thing(fog), SFX_TELEPT);
+        }
+        Ok(true)
     }
 
     /// `P_SetThingPosition`: links a thing to the sector and the block it is
@@ -713,6 +781,23 @@ impl Game {
             }
         }
     }
+}
+
+/// Where the fog is before a player who comes back. doom.exe read before the
+/// start of its table for four of the eight directions, and found tangents.
+fn fog_direction(degrees: i16) -> Result<(Fixed, Fixed), String> {
+    let eighth = i32::from(degrees) / 45;
+    Ok(match eighth {
+        0..=3 => {
+            let fine = (eighth * 1024) as usize;
+            (finecosine(fine), FINESINE[fine])
+        }
+        4 => (FINETANGENT[2048], FINETANGENT[0]),
+        5 => (FINETANGENT[3072], FINETANGENT[1024]),
+        6 => (FINESINE[0], FINETANGENT[2048]),
+        7 => (FINESINE[1024], FINETANGENT[3072]),
+        _ => return Err(format!("G_CheckSpot: unexpected angle {}", eighth * 1024)),
+    })
 }
 
 fn position(thing: MapThing) -> (Fixed, Fixed) {

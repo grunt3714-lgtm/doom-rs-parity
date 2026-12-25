@@ -3,7 +3,7 @@
 
 use crate::{
     game::{Game, GameAction, GameState, TicCmd, BTS_PAUSE, BTS_SAVEGAME, BT_ATTACK, BT_CHANGE},
-    game::{BTS_SAVESHIFT, BT_SPECIAL, BT_USE, BT_WEAPONSHIFT},
+    game::{BTS_SAVESHIFT, BT_SPECIAL, BT_USE, BT_WEAPONSHIFT, MAXPLAYERS},
     intermission::FinaleStage,
     stop::Stop,
 };
@@ -267,9 +267,14 @@ impl Game {
             Event::Mouse { .. } => None,
         };
         let level = self.gamestate == GameState::Level;
-        // It would show what another player sees.
+        // Shows what the next player sees.
         if level && pressed == Some(keys::F12) {
-            return Ok(());
+            loop {
+                self.view_player = (self.view_player + 1) % MAXPLAYERS;
+                if self.in_game[self.view_player] || self.view_player == self.console {
+                    return Ok(());
+                }
+            }
         }
         // Any key opens the menu if nobody plays.
         let demo = self.demo.is_some() || self.gamestate == GameState::DemoScreen;

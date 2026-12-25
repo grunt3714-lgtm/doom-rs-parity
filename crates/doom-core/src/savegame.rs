@@ -126,7 +126,7 @@ impl Game {
             episode: self.episode & 0xff,
             map: self.map & 0xff,
             leveltime: self.leveltime & 0xff_ffff,
-            player: self.player.clone(),
+            player: self.players[self.who].clone(),
             sectors: self.level.sectors.clone(),
             lines: self.level.lines.clone(),
             sides: self.level.sides.clone(),
@@ -156,11 +156,11 @@ impl Game {
         self.leveltime = save.leveltime;
 
         // `P_UnArchivePlayers`
-        self.player = save.player;
-        self.player.mo = None;
-        self.player.message = None;
-        self.player.attacker = None;
-        for psprite in &mut self.player.psprites {
+        self.players[self.who] = save.player;
+        self.players[self.who].mo = None;
+        self.players[self.who].message = None;
+        self.players[self.who].attacker = None;
+        for psprite in &mut self.players[self.who].psprites {
             psprite.state = psprite.state.filter(|&s| s > 0);
         }
         self.restore_world(&save.sectors, &save.lines, &save.sides);
@@ -221,8 +221,8 @@ impl Game {
                 bprev: None,
                 ..thing
             })));
-            if player {
-                self.player.mo = Some(id);
+            if let Some(player) = player {
+                self.players[player].mo = Some(id);
             }
             self.set_thing_position(id);
             let mobj = &mut self.thinkers[id];
@@ -282,24 +282,24 @@ mod tests {
         let mut g = room(0, &[PLAYER, &[80, 64, 0, 3001, 7]]);
         g.init_new(2, 1, 1).unwrap();
         let imp = g.level.sectors[0].thinglist.unwrap();
-        g.thinkers[imp].target = g.player.mo;
+        g.thinkers[imp].target = g.players[g.who].mo;
         g.thinkers[imp].health = 7;
         g.level.sectors[0].floorheight = FRACUNIT * 5 / 2;
         g.level.lines[2].flags |= 256;
         g.level.sides[0].textureoffset = -FRACUNIT / 2;
-        g.player.armorpoints = 42;
+        g.players[g.who].armorpoints = 42;
         g.leveltime = 0x0100_0007;
         round_trip(&mut g);
 
-        assert_eq!((g.leveltime, g.player.armorpoints), (7, 42));
+        assert_eq!((g.leveltime, g.players[g.who].armorpoints), (7, 42));
         assert_eq!(g.level.sectors[0].floorheight, 2 * FRACUNIT);
         assert_eq!(g.level.sides[0].textureoffset, -FRACUNIT);
         assert_eq!(g.level.lines[2].flags & 256, 256);
         let kinds: Vec<_> = g.thinkers.mobjs().map(|m| (m.kind, m.health, m.floorz)).collect();
         assert_eq!(kinds[1], (MT_TROOP, 7, 2 * FRACUNIT));
         let imp = g.level.sectors[0].thinglist.unwrap();
-        assert_eq!((g.thinkers[imp].target, g.thinkers[imp].snext), (None, g.player.mo));
-        assert!(g.thinkers[g.player_mo()].player);
+        assert_eq!((g.thinkers[imp].target, g.thinkers[imp].snext), (None, g.players[g.who].mo));
+        assert_eq!(g.thinkers[g.player_mo()].player, Some(0));
     }
 
     #[test]

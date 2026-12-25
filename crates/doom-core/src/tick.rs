@@ -2,15 +2,19 @@
 //! `P_Ticker` and the thinkers (`p_tick.c`).
 
 use crate::{
-    game::{Game, GameAction, GameState, PlayerState, TicCmd, BTS_PAUSE, BTS_SAVEGAME},
+    game::{Game, GameAction, GameState, PlayerState, TicCmd, BTS_PAUSE, BTS_SAVEGAME, MAXPLAYERS},
     game::{BTS_SAVEMASK, BTS_SAVESHIFT, BT_SPECIAL, BT_SPECIALMASK},
     stop::Stop,
-    strings::HUSTR_PLRGREEN,
+    strings::{HUSTR_PLRBROWN, HUSTR_PLRGREEN, HUSTR_PLRINDIGO, HUSTR_PLRRED},
     thinker::{Thinker, ThinkerId},
 };
 
 /// `TURBOTHRESHOLD`: nobody runs faster than this without a cheat.
 const TURBOTHRESHOLD: i8 = 0x32;
+
+/// `player_names`
+const PLAYER_NAMES: [&str; MAXPLAYERS] =
+    [HUSTR_PLRGREEN, HUSTR_PLRINDIGO, HUSTR_PLRBROWN, HUSTR_PLRRED];
 
 /// `DEMOMARKER`: ends a demo.
 const DEMOMARKER: u8 = 0x80;
@@ -117,11 +121,17 @@ impl Game {
         self.respawn = demo.byte() != 0;
         self.fast = demo.byte() != 0;
         self.nomonsters = demo.byte() != 0;
-        let consoleplayer = demo.byte();
-        let playeringame = [(); 4].map(|()| demo.byte() != 0);
-        if deathmatch || consoleplayer != 0 || playeringame != [true, false, false, false] {
-            return Stop::unported("a demo of a game for more players");
+        let consoleplayer = usize::from(demo.byte());
+        let in_game = [(); MAXPLAYERS].map(|()| demo.byte() != 0);
+        if deathmatch {
+            return Stop::unported("a demo of a deathmatch");
         }
+        if !in_game.get(consoleplayer).is_some_and(|&plays| plays) {
+            return Stop::unported("a demo by somebody who does not play");
+        }
+        self.in_game = in_game;
+        self.netgame |= in_game[1];
+        (self.console, self.who) = (consoleplayer, consoleplayer);
         self.init_new(skill, episode, map)?;
         self.usergame = false;
         self.demo = Some(demo);
@@ -143,9 +153,10 @@ impl Game {
     pub fn ticker(&mut self) -> Result<(), Stop> {
         let command = self.build_tic()?;
         self.do_advance_demo();
-        if self.player.state == PlayerState::Reborn {
-            // `G_DoReborn`: the level starts from scratch.
-            self.action = GameAction::LoadLevel;
+        for who in self.who_plays() {
+            if self.players[who].state == PlayerState::Reborn {
+                self.come_back(who)?;
+            }
         }
         loop {
             match self.action {
@@ -161,43 +172,33 @@ impl Game {
             }
         }
 
-        // Without a demo the keyboard and the mouse make the command.
-        self.player.cmd = command;
-        if let Some(demo) = &mut self.demo {
-            match demo.read() {
-                Some(command) => self.player.cmd = command,
-                None => self.end_demo()?,
+        for who in 0..MAXPLAYERS {
+            // The end of the demo sends the others away.
+            if !self.in_game[who] {
+                continue;
+            }
+            // Without a demo the keyboard and the mouse make the command. They
+            // are the first player's.
+            self.players[who].cmd = if who == 0 { command } else { TicCmd::default() };
+            if let Some(demo) = &mut self.demo {
+                match demo.read() {
+                    Some(command) => self.players[who].cmd = command,
+                    None => self.end_demo()?,
+                }
+            }
+            if self.players[who].cmd.forwardmove > TURBOTHRESHOLD {
+                self.turbodetected[who] = true;
+            }
+            // Each of the four has one tic out of 128 for the message.
+            let turn = self.gametic & 31 == 0 && (self.gametic >> 5) as usize % MAXPLAYERS == who;
+            if turn && self.turbodetected[who] {
+                let name = self.defs.strings.get(PLAYER_NAMES[who]);
+                self.players[self.console].message = Some(format!("{name} is turbo!"));
+                self.turbodetected[who] = false;
             }
         }
-        if self.player.cmd.forwardmove > TURBOTHRESHOLD {
-            self.turbodetected = true;
-        }
-        // Each of the four players has one tic out of 128 for the message.
-        if self.gametic & 127 == 0 && self.turbodetected {
-            self.player.message = Some(format!("{HUSTR_PLRGREEN} is turbo!"));
-            self.turbodetected = false;
-        }
-
-        let buttons = self.player.cmd.buttons;
-        if buttons & BT_SPECIAL != 0 {
-            match buttons & BT_SPECIALMASK {
-                BTS_PAUSE => {
-                    self.paused = !self.paused;
-                    if self.paused {
-                        self.sound.pause();
-                    } else {
-                        self.sound.resume();
-                    }
-                }
-                BTS_SAVEGAME => {
-                    if self.save_description.is_empty() {
-                        self.save_description = "NET GAME".into();
-                    }
-                    self.save_slot = usize::from((buttons & BTS_SAVEMASK) >> BTS_SAVESHIFT);
-                    self.action = GameAction::SaveGame;
-                }
-                _ => {}
-            }
+        for who in self.who_plays() {
+            self.special_buttons(self.players[who].cmd.buttons);
         }
 
         match self.gamestate {
@@ -215,15 +216,37 @@ impl Game {
         Ok(())
     }
 
+    /// What a command asks for besides moving: a pause, or a saved game.
+    fn special_buttons(&mut self, buttons: u8) {
+        if buttons & BT_SPECIAL == 0 {
+            return;
+        }
+        match buttons & BT_SPECIALMASK {
+            BTS_PAUSE => {
+                self.paused = !self.paused;
+                if self.paused {
+                    self.sound.pause();
+                } else {
+                    self.sound.resume();
+                }
+            }
+            BTS_SAVEGAME => {
+                if self.save_description.is_empty() {
+                    self.save_description = "NET GAME".into();
+                }
+                self.save_slot = usize::from((buttons & BTS_SAVEMASK) >> BTS_SAVESHIFT);
+                self.action = GameAction::SaveGame;
+            }
+            _ => {}
+        }
+    }
+
     /// `G_CheckDemoStatus`: the end of a demo.
     fn end_demo(&mut self) -> Result<(), Stop> {
         if self.single_demo {
             return Err(Stop::Quit);
         }
-        self.demo = None;
-        self.respawn = false;
-        self.fast = false;
-        self.nomonsters = false;
+        self.leave_demo();
         self.advance_demo();
         Ok(())
     }
@@ -231,11 +254,13 @@ impl Game {
     /// `P_Ticker`. While a menu is open the level stands still, but not a demo,
     /// and not before its first tic. `P_RespawnSpecials` does something in deathmatch only.
     fn level_ticker(&mut self) -> Result<(), Stop> {
-        let menu = self.menu.active && self.demo.is_none() && self.player.viewz != 1;
+        let menu = self.menu.active && self.demo.is_none() && self.players[self.who].viewz != 1;
         if self.paused || menu {
             return Ok(());
         }
-        self.player_think()?;
+        for who in self.who_plays() {
+            self.as_player(who, Game::player_think)?;
+        }
         self.run_thinkers()?;
         self.update_specials();
         self.leveltime = self.leveltime.wrapping_add(1);
@@ -370,14 +395,14 @@ mod tests {
     #[test]
     fn the_weapon_comes_up() {
         let mut g = playing(0, &[0; 4 * 20]);
-        let sy = |g: &Game| g.player.psprites[PS_WEAPON].sy / FRACUNIT;
+        let sy = |g: &Game| g.players[g.who].psprites[PS_WEAPON].sy / FRACUNIT;
         // The first step is made when the level starts.
         assert_eq!(sy(&g), 122);
         for step in 1..=15 {
             g.ticker().unwrap();
             assert_eq!(sy(&g), 122 - 6 * step);
         }
-        assert_eq!(g.player.psprites[PS_WEAPON].state, Some(S_PISTOL));
+        assert_eq!(g.players[g.who].psprites[PS_WEAPON].state, Some(S_PISTOL));
     }
 
     #[test]
@@ -389,9 +414,9 @@ mod tests {
         g.ticker().unwrap();
         let mo = &g.thinkers[id];
         assert_eq!((mo.z, mo.momz), (0, 0));
-        assert_eq!(g.player.deltaviewheight, -9 * FRACUNIT / 8);
+        assert_eq!(g.players[g.who].deltaviewheight, -9 * FRACUNIT / 8);
         g.ticker().unwrap();
-        assert_eq!(g.player.viewheight, VIEWHEIGHT - 9 * FRACUNIT / 8);
+        assert_eq!(g.players[g.who].viewheight, VIEWHEIGHT - 9 * FRACUNIT / 8);
     }
 
     #[test]
@@ -407,7 +432,7 @@ mod tests {
         });
         g.ticker().unwrap();
         // The secret is found, once.
-        assert_eq!((g.player.secretcount, g.level.sectors[0].special), (1, 0));
+        assert_eq!((g.players[g.who].secretcount, g.level.sectors[0].special), (1, 0));
         assert_eq!(g.level.sides[0].midtexture, 0);
         g.ticker().unwrap();
         assert_eq!(g.level.sides[0].midtexture, 7);

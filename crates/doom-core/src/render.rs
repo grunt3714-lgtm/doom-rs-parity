@@ -6,6 +6,7 @@
 //! Errors are the original's fatal errors. What it keeps in global variables
 //! from one wall or frame to the next, and may use again, is in `Renderer`.
 
+mod beyond;
 mod draw;
 mod planes;
 mod segs;
@@ -344,7 +345,7 @@ impl Renderer {
 
     /// `R_SetupFrame`
     fn setup_frame(&mut self, game: &Game) -> Result<(), String> {
-        let player = &game.player;
+        let player = &game.players[game.view_player];
         let mo = player
             .mo
             .and_then(|id| game.thinkers.mobj(id))
@@ -696,9 +697,9 @@ mod tests {
         for (angle, seen) in [(180, true), (0, false)] {
             let mut game = room(0, &[&[200, 128, angle, 1, 7]]);
             game.init_new(2, 1, 1).unwrap();
-            game.player.viewz = 41 * FRACUNIT;
+            game.players[game.who].viewz = 41 * FRACUNIT;
             // There is no picture of the weapon.
-            game.player.psprites = Default::default();
+            game.players[game.who].psprites = Default::default();
             let mut r = renderer(7, 9, false);
             let mut screen = vec![0; WIDTH * HEIGHT];
             r.render_player_view(&mut game, &mut screen).unwrap();

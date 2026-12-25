@@ -128,26 +128,26 @@ impl Game {
         actor: ThinkerId,
         all_around: bool,
     ) -> bool {
-        let player = self.player_mo();
         let stop = (self.thinkers[actor].lastlook - 1) & 3;
         let mut looks = 0;
-        // Each turn is for one of four players. Only the first plays.
+        // Each turn is for one of four players.
         loop {
-            if self.thinkers[actor].lastlook == 0 {
-                if looks == 2 || stop == 0 {
+            let turn = self.thinkers[actor].lastlook;
+            let player = &self.players[turn as usize];
+            if self.in_game[turn as usize] {
+                if looks == 2 || turn == stop {
                     return false;
                 }
                 looks += 1;
-                if self.player.health > 0
-                    && self.check_sight(actor, player)
-                    && (all_around || self.notices(actor, player))
-                {
-                    self.thinkers[actor].target = Some(player);
-                    return true;
+                let target = player.mo.filter(|_| player.health > 0);
+                if let Some(target) = target.filter(|&t| self.check_sight(actor, t)) {
+                    if all_around || self.notices(actor, target) {
+                        self.thinkers[actor].target = Some(target);
+                        return true;
+                    }
                 }
             }
-            let a = &mut self.thinkers[actor];
-            a.lastlook = (a.lastlook + 1) & 3;
+            self.thinkers[actor].lastlook = (turn + 1) & 3;
         }
     }
 
@@ -394,6 +394,15 @@ impl Game {
             return Ok(());
         }
 
+        // With more players there may be a better target.
+        if self.netgame
+            && self.thinkers[actor].threshold == 0
+            && !self.check_sight(actor, target)
+            && self.look_for_players(actor, true)
+        {
+            return Ok(());
+        }
+
         let a = &mut self.thinkers[actor];
         a.movecount = a.movecount.wrapping_sub(1);
         if a.movecount < 0 || !self.step(actor)? {
@@ -450,7 +459,7 @@ mod tests {
     fn a_monster_without_a_target_goes_back_to_sleep() {
         let mut g = room(0, &[PLAYER, &[200, 200, 270, 3002, 7]]);
         g.init_new(2, 1, 1).unwrap();
-        g.player.health = 0;
+        g.players[g.who].health = 0;
         let demon = g.thinkers.iter().last().unwrap().0;
         g.set_mobj_state(demon, S_SARG_RUN1).unwrap();
         let info = &g.defs.mobjinfo[MT_SERGEANT];

@@ -242,7 +242,7 @@ impl Game {
         let Some((volume, mut sep)) = self.heard_from(origin, volume) else {
             return;
         };
-        if self.place_of(origin) == self.player.mo.map(|mo| self.place(mo)) {
+        if self.place_of(origin) == self.players[self.console].mo.map(|mo| self.place(mo)) {
             sep = NORM_SEP;
         }
 
@@ -323,7 +323,7 @@ impl Game {
     fn is_listener(&self, origin: SoundOrigin) -> bool {
         match origin {
             SoundOrigin::Nowhere => true,
-            SoundOrigin::Thing(id) => self.player.mo == Some(id),
+            SoundOrigin::Thing(id) => self.players[self.console].mo == Some(id),
             _ => false,
         }
     }
@@ -335,7 +335,7 @@ impl Game {
             return Some((volume, NORM_SEP));
         }
         let (x, y) = self.place_of(origin)?;
-        let listener = &self.thinkers[self.player.mo?];
+        let listener = &self.thinkers[self.players[self.console].mo?];
         let distance = approx_distance(listener.x.wrapping_sub(x), listener.y.wrapping_sub(y));
         // On the eighth level of every episode everything is heard.
         let everything = self.map == 8;

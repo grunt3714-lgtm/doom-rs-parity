@@ -73,7 +73,7 @@ impl Files {
         if let Err(e) = write(&path, &save.to_bytes(self.game_data)) {
             eprintln!("doom-play: cannot write {}: {e}", path.display());
             // In place of "game saved."
-            game.player.message = Some("the saved game could not be written!".into());
+            game.players[game.who].message = Some("the saved game could not be written!".into());
         }
     }
 

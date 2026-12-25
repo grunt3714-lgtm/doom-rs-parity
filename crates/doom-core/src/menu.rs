@@ -710,6 +710,10 @@ impl Game {
     }
 
     fn menu_load(&mut self, _: i32) -> Result<(), Stop> {
+        if self.netgame {
+            self.menu_ask(LOADNET, None);
+            return Ok(());
+        }
         self.menu.show(Page::Load);
         self.read_save_names();
         Ok(())
@@ -781,6 +785,10 @@ impl Game {
 
     /// `M_QuickLoad`
     fn quick_load(&mut self) -> Result<(), Stop> {
+        if self.netgame {
+            self.menu_ask(QLOADNET, None);
+            return Ok(());
+        }
         let QuickSlot::Slot(slot) = self.menu.quick_slot else {
             self.menu_ask(QSAVESPOT, None);
             return Ok(());
@@ -945,7 +953,9 @@ impl Game {
             GameMode::Commercial => QUIT_SOUNDS_2,
             _ => QUIT_SOUNDS,
         };
-        self.menu_noise(sounds[(self.gametic >> 2 & 7) as usize]);
+        if !self.netgame {
+            self.menu_noise(sounds[(self.gametic >> 2 & 7) as usize]);
+        }
         Err(Stop::Quit)
     }
 }

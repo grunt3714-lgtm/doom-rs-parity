@@ -5,7 +5,7 @@ use crate::{
     fixed::{self, Fixed, FRACBITS, FRACUNIT},
     game::Game,
     input::{keys, Event},
-    items::PW_ALLMAP,
+    items::{PW_ALLMAP, PW_INVISIBILITY},
     level::{ML_MAPPED, ML_SECRET},
     menu::cut,
     mobj::Mobj,
@@ -28,6 +28,7 @@ const BROWNS: u8 = 64;
 const GREENS: u8 = 112;
 const YELLOWS: u8 = 231;
 const WHITE: u8 = 209;
+const NEARLY_BLACK: u8 = 246;
 const WALLCOLORS: u8 = REDS;
 const TELEPORTERS: u8 = REDS + 8;
 const FDWALLCOLORS: u8 = BROWNS;
@@ -391,7 +392,7 @@ impl Game {
                 map.marks[number] = Some(map.middle());
                 map.next_mark = (number + 1) % NUMMARKPOINTS;
                 let text = format!("{} {number}", self.defs.strings.get(AMSTR_MARKEDSPOT));
-                self.player.message = Some(cut(text, MARK_MESSAGE_SIZE));
+                self.players[self.shown].message = Some(cut(text, MARK_MESSAGE_SIZE));
             }
             KEY_CLEARMARK => {
                 map.clear_marks();
@@ -493,10 +494,7 @@ pub(crate) fn draw(game: &Game, screen: &mut [u8]) -> Result<(), String> {
         drawer.grid();
     }
     drawer.walls();
-    let mo = &game.thinkers[game.player_mo()];
-    let arrow: &[Line] =
-        if map.cheating != 0 { &CHEAT_PLAYER_ARROW } else { &PLAYER_ARROW };
-    drawer.character(arrow, None, mo, WHITE);
+    drawer.players();
     if map.cheating == 2 {
         drawer.things();
     }
@@ -506,6 +504,26 @@ pub(crate) fn draw(game: &Game, screen: &mut [u8]) -> Result<(), String> {
 }
 
 impl Drawer<'_> {
+    /// `AM_drawPlayers`: with others, each has another colour.
+    fn players(&mut self) {
+        let game = self.game;
+        let thing = |who: usize| game.players[who].mo.and_then(|id| game.thinkers.mobj(id));
+        if !game.netgame {
+            let arrow: &[Line] =
+                if self.map.cheating != 0 { &CHEAT_PLAYER_ARROW } else { &PLAYER_ARROW };
+            if let Some(mo) = thing(game.shown) {
+                self.character(arrow, None, mo, WHITE);
+            }
+            return;
+        }
+        for (who, color) in [GREENS, GRAYS, BROWNS, REDS].into_iter().enumerate() {
+            let hidden = game.players[who].powers[PW_INVISIBILITY] != 0;
+            if let Some(mo) = thing(who).filter(|_| game.in_game[who]) {
+                self.character(&PLAYER_ARROW, None, mo, if hidden { NEARLY_BLACK } else { color });
+            }
+        }
+    }
+
     /// `AM_drawMline`
     fn line(&mut self, line: Line, color: u8) {
         if let Some([a, b]) = self.clip(line) {
@@ -634,7 +652,7 @@ impl Drawer<'_> {
                     Some(_) if cheating => TSWALLCOLORS,
                     Some(_) => continue,
                 }
-            } else if self.game.player.powers[PW_ALLMAP] != 0 {
+            } else if self.game.players[self.game.shown].powers[PW_ALLMAP] != 0 {
                 UNSEENCOLORS
             } else {
                 continue;
@@ -745,7 +763,7 @@ mod tests {
         g.automap_ticker();
         let x = g.automap.x;
         press(&mut g, KEY_FOLLOW);
-        assert_eq!(g.player.message.as_deref(), Some(AMSTR_FOLLOWOFF));
+        assert_eq!(g.players[g.who].message.as_deref(), Some(AMSTR_FOLLOWOFF));
         assert!(press(&mut g, keys::RIGHTARROW));
         g.automap_ticker();
         assert_eq!(g.automap.x - x, g.automap.units(4));
