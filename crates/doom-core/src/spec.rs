@@ -209,7 +209,8 @@ impl Game {
 
     /// `P_UpdateSpecials`, without the time limit of deathmatch.
     pub(crate) fn update_specials(&mut self) {
-        self.anims.update(self.leveltime);
+        let (textures, flats) = (&mut self.texture_translation, &mut self.flat_translation);
+        self.anims.update(self.leveltime, textures, flats);
 
         for &line in &self.scrolling_lines {
             let line = &self.level.lines[line];

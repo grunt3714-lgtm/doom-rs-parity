@@ -197,6 +197,10 @@ pub struct Game {
     pub defs: Defs,
     pub textures: Textures,
     pub flats: Flats,
+    /// `texturetranslation` and `flattranslation`: what is drawn in place of
+    /// each wall texture and flat. Animations change them.
+    pub texture_translation: Vec<usize>,
+    pub flat_translation: Vec<i32>,
     pub anims: PicAnims,
     /// `-nomonsters`, `-fast` and `-respawn`
     pub nomonsters: bool,
@@ -248,6 +252,8 @@ impl Game {
             mode: GameMode::of(&wad),
             anims: PicAnims::new(&wad, &defs, &textures, flats)?,
             defs,
+            texture_translation: (0..textures.len()).collect(),
+            flat_translation: (0..flats.count as i32).collect(),
             textures,
             flats,
             wad,

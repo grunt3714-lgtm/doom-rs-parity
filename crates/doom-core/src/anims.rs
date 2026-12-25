@@ -58,27 +58,20 @@ impl Anim {
         Ok(Anim { first, count })
     }
 
-    /// Sets what is shown for each of its pictures.
-    fn show(self, leveltime: i32, translation: &mut [i32]) {
-        for i in self.first..self.first + self.count {
+    /// Each of its pictures, with the one that is shown for it now.
+    fn shown(self, leveltime: i32) -> impl Iterator<Item = (usize, i32)> {
+        (self.first..self.first + self.count).filter_map(move |i| {
             let shown = self.first + (leveltime / SPEED + i) % self.count;
-            // A patched name can lead outside the flats.
-            if let Some(t) = usize::try_from(i).ok().and_then(|i| translation.get_mut(i)) {
-                *t = shown;
-            }
-        }
+            Some((usize::try_from(i).ok()?, shown))
+        })
     }
 }
 
-/// The animations of this game data, and what is shown now.
+/// The animations of this game data (`anims`).
 #[derive(Debug, Clone)]
 pub struct PicAnims {
     flat_anims: Vec<Anim>,
     texture_anims: Vec<Anim>,
-    /// `flattranslation`: the flat to draw for each flat.
-    pub flats: Vec<i32>,
-    /// `texturetranslation`: the same for wall textures.
-    pub textures: Vec<i32>,
 }
 
 impl PicAnims {
@@ -110,18 +103,19 @@ impl PicAnims {
         Ok(PicAnims {
             flat_anims,
             texture_anims,
-            flats: (0..flats.count as i32).collect(),
-            textures: (0..textures.len() as i32).collect(),
         })
     }
 
-    /// Shows the pictures for this tic.
-    pub(crate) fn update(&mut self, leveltime: i32) {
-        for a in &self.flat_anims {
-            a.show(leveltime, &mut self.flats);
+    /// Sets the pictures for this tic.
+    pub(crate) fn update(&self, leveltime: i32, textures: &mut [usize], flats: &mut [i32]) {
+        for (i, shown) in self.flat_anims.iter().flat_map(|a| a.shown(leveltime)) {
+            // A patched name can lead outside the flats.
+            if let Some(flat) = flats.get_mut(i) {
+                *flat = shown;
+            }
         }
-        for a in &self.texture_anims {
-            a.show(leveltime, &mut self.textures);
+        for (i, shown) in self.texture_anims.iter().flat_map(|a| a.shown(leveltime)) {
+            textures[i] = shown as usize;
         }
     }
 }
@@ -134,14 +128,10 @@ mod tests {
     fn pictures_take_turns_every_eight_tics() {
         // The place in the cycle depends on the number of the picture, too.
         let anim = Anim { first: 4, count: 3 };
-        let shown = |leveltime| {
-            let mut t: Vec<i32> = (0..9).collect();
-            anim.show(leveltime, &mut t);
-            t
-        };
-        assert_eq!(shown(0), [0, 1, 2, 3, 5, 6, 4, 7, 8]);
+        let shown = |leveltime| anim.shown(leveltime).collect::<Vec<_>>();
+        assert_eq!(shown(0), [(4, 5), (5, 6), (6, 4)]);
         assert_eq!(shown(7), shown(0));
-        assert_eq!(shown(8), [0, 1, 2, 3, 6, 4, 5, 7, 8]);
+        assert_eq!(shown(8), [(4, 6), (5, 4), (6, 5)]);
         assert_eq!(shown(24), shown(0));
     }
 

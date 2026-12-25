@@ -31,6 +31,7 @@ pub mod opl3;
 pub mod oplmusic;
 pub mod pspr;
 pub mod random;
+pub mod render;
 mod sim;
 mod snd;
 pub mod sounds;
@@ -45,6 +46,7 @@ pub mod tick;
 pub mod unported;
 mod user;
 pub mod video;
+mod view;
 pub mod wad;
 
 use case::Case;
@@ -72,7 +74,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "tables" => defs::run(case, load),
         "gfx" => gfx::run(case, load),
         "map" => map::run(case, load),
-        "view" => Err(Failure::NotImplemented("view")),
+        "view" => view::run(case, load),
         "mus" => mus::run(case),
         "opl" => opl::run(case),
         "snd" => snd::run(case, load),

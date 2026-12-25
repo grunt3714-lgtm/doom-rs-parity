@@ -8,9 +8,12 @@ use crate::{
     game::{Game, GameState},
     info::NUMMOBJTYPES,
     mobj::ONFLOORZ,
+    render::Renderer,
     stop::Stop,
     tables::{finecosine, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::Thinker,
+    video::{HEIGHT, WIDTH},
+    view::SCREENBLOCKS,
     wad::Wad,
     Failure, LoadWad,
 };
@@ -86,19 +89,24 @@ fn hex(text: &str) -> Option<Vec<u8>> {
 }
 
 fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
+    let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
     game.play_demo(script.demo)?;
-    run_tics(&mut game, script.tics, &script.acts, out).map_err(|stop| game.ending(stop))
+    run_tics(&mut game, &mut renderer, script.tics, &script.acts, out).map_err(|stop| game.ending(stop))
 }
 
+/// Every tic is drawn, though nobody sees it: drawing marks the lines that the
+/// player has seen, and their flags are in the output.
 fn run_tics(
     game: &mut Game,
+    renderer: &mut Renderer,
     tics: i32,
     acts: &[(i32, Act)],
     out: &mut String,
 ) -> Result<(), Stop> {
     // `D_DoomLoop` runs one tic before the first frame, so the first line is
-    // the state after two.
+    // the state after two. The first is not drawn.
+    let mut screen = vec![0; WIDTH * HEIGHT];
     game.ticker()?;
     let mut n = 0;
     loop {
@@ -110,13 +118,11 @@ fn run_tics(
             return Ok(());
         }
         n += 1;
-        // Missing here: the original has drawn the view by now, if n > 1, and
-        // drawing marks the lines it shows (`ML_MAPPED`, 256, in
-        // `R_StoreWallRange`). The dump contains that flag.
         for &(_, act) in acts.iter().filter(|(tic, _)| *tic == n) {
             game.act(act)?;
         }
         game.ticker()?;
+        renderer.render_player_view(game, &mut screen)?;
     }
 }
 
