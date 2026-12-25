@@ -110,6 +110,11 @@ impl Game {
     fn mobj_action(&mut self, id: ThinkerId, action: Action) -> Result<(), Stop> {
         match action {
             Action::Look => self.look(id),
+            Action::Pain => self.pain(id),
+            Action::PlayerScream => self.player_scream(id),
+            Action::XScream => self.xscream(id),
+            Action::Scream => self.scream(id),
+            Action::Fall => self.fall(id),
             other => Stop::unported(&format!("A_{other:?}")),
         }
     }

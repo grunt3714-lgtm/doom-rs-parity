@@ -3,21 +3,23 @@
 //! `p_doors.c`), and what they do in every tic.
 
 use crate::{
+    ceilings::{CeilingKind, MAXCEILINGS},
+    doors::{VDOORSPEED, VDOORWAIT},
     fixed::{Fixed, FRACUNIT},
+    floors::{FloorKind, StairKind},
     game::{Game, CF_GODMODE, TICRATE},
+    info::*,
     items::PW_IRONFEET,
+    plats::{PlatKind, MAXPLATS},
     sounds::SFX_SWTCHN,
     stop::Stop,
-    thinker::Thinker,
+    thinker::{Thinker, ThinkerId},
     unported::SoundOrigin,
 };
 
 const STROBEBRIGHT: i32 = 5;
 const FASTDARK: i32 = 15;
 pub(crate) const SLOWDARK: i32 = 35;
-
-const VDOORSPEED: Fixed = 2 * FRACUNIT;
-const VDOORWAIT: i32 = 150;
 
 /// The most scrolling walls (`MAXLINEANIMS`).
 const MAXLINEANIMS: usize = 64;
@@ -160,7 +162,113 @@ impl Game {
         if self.scrolling_lines.len() > MAXLINEANIMS {
             return Err("Too many scrolling wall linedefs".into());
         }
+        self.active_ceilings = [None; MAXCEILINGS];
+        self.active_plats = [None; MAXPLATS];
         self.buttons = [None; MAXBUTTONS];
+        Ok(())
+    }
+
+    /// `P_CrossSpecialLine`: `thing` went over a line, from this side.
+    pub(crate) fn cross_special_line(
+        &mut self,
+        line: usize,
+        side: usize,
+        thing: ThinkerId,
+    ) -> Result<(), Stop> {
+        let special = self.level.lines[line].special;
+        let mobj = &self.thinkers[thing];
+        let is_player = mobj.player;
+        if !is_player {
+            let missile = matches!(
+                mobj.kind,
+                MT_ROCKET | MT_PLASMA | MT_BFG | MT_TROOPSHOT | MT_HEADSHOT | MT_BRUISERSHOT
+            );
+            // Monsters use teleporters, two kinds of lift and a door.
+            if missile || !matches!(special, 4 | 10 | 39 | 88 | 97 | 125 | 126) {
+                return Ok(());
+            }
+        }
+
+        match special {
+            // These work once.
+            2 => _ = self.do_door(line, DoorKind::Open),
+            3 => _ = self.do_door(line, DoorKind::Close),
+            4 => _ = self.do_door(line, DoorKind::Normal),
+            5 => _ = self.do_floor(line, FloorKind::Raise)?,
+            6 => _ = self.do_ceiling(line, CeilingKind::FastCrushAndRaise),
+            8 => _ = self.build_stairs(line, StairKind::Build8),
+            12 => self.light_turn_on(line, 0),
+            13 => self.light_turn_on(line, 255),
+            16 => _ = self.do_door(line, DoorKind::Close30ThenOpen),
+            19 => _ = self.do_floor(line, FloorKind::Lower)?,
+            22 => _ = self.do_plat(line, PlatKind::RaiseToNearestAndChange)?,
+            25 => _ = self.do_ceiling(line, CeilingKind::CrushAndRaise),
+            35 => self.light_turn_on(line, 35),
+            36 => _ = self.do_floor(line, FloorKind::TurboLower)?,
+            37 => _ = self.do_floor(line, FloorKind::LowerAndChange)?,
+            38 => _ = self.do_floor(line, FloorKind::LowerToLowest)?,
+            39 => _ = self.teleport(line, side, thing)?,
+            40 => {
+                self.do_ceiling(line, CeilingKind::RaiseToHighest);
+                // The ceiling has the sector already, so this does nothing.
+                self.do_floor(line, FloorKind::LowerToLowest)?;
+            }
+            53 => _ = self.do_plat(line, PlatKind::PerpetualRaise)?,
+            56 => _ = self.do_floor(line, FloorKind::RaiseCrush)?,
+            58 => _ = self.do_floor(line, FloorKind::Raise24)?,
+            100 => _ = self.build_stairs(line, StairKind::Turbo16),
+            109 => _ = self.do_door(line, DoorKind::BlazeOpen),
+            110 => _ = self.do_door(line, DoorKind::BlazeClose),
+            119 => _ = self.do_floor(line, FloorKind::RaiseToNearest)?,
+            121 => _ = self.do_plat(line, PlatKind::BlazeDownWaitUpStay)?,
+            125 if is_player => return Ok(()),
+            125 => _ = self.teleport(line, side, thing)?,
+            130 => _ = self.do_floor(line, FloorKind::RaiseTurbo)?,
+            141 => _ = self.do_ceiling(line, CeilingKind::SilentCrushAndRaise),
+            _ => return self.cross_again(line, side, thing, special),
+        }
+        self.level.lines[line].special = 0;
+        Ok(())
+    }
+
+    /// The lines of `P_CrossSpecialLine` that work every time.
+    fn cross_again(
+        &mut self,
+        line: usize,
+        side: usize,
+        thing: ThinkerId,
+        special: i16,
+    ) -> Result<(), Stop> {
+        match special {
+            52 => self.exit_level(),
+            75 => _ = self.do_door(line, DoorKind::Close),
+            76 => _ = self.do_door(line, DoorKind::Close30ThenOpen),
+            77 => _ = self.do_ceiling(line, CeilingKind::FastCrushAndRaise),
+            82 => _ = self.do_floor(line, FloorKind::LowerToLowest)?,
+            83 => _ = self.do_floor(line, FloorKind::Lower)?,
+            86 => _ = self.do_door(line, DoorKind::Open),
+            88 => _ = self.do_plat(line, PlatKind::DownWaitUpStay)?,
+            90 => _ = self.do_door(line, DoorKind::Normal),
+            91 => _ = self.do_floor(line, FloorKind::Raise)?,
+            97 => _ = self.teleport(line, side, thing)?,
+            98 => _ = self.do_floor(line, FloorKind::TurboLower)?,
+            105 => _ = self.do_door(line, DoorKind::BlazeRaise),
+            106 => _ = self.do_door(line, DoorKind::BlazeOpen),
+            107 => _ = self.do_door(line, DoorKind::BlazeClose),
+            120 => _ = self.do_plat(line, PlatKind::BlazeDownWaitUpStay)?,
+            124 => self.secret_exit_level(),
+            126 if self.thinkers[thing].player => {}
+            126 => _ = self.teleport(line, side, thing)?,
+            128 => _ = self.do_floor(line, FloorKind::RaiseToNearest)?,
+            129 => _ = self.do_floor(line, FloorKind::RaiseTurbo)?,
+
+            // No line in the game data has these.
+            10 | 17 | 30 | 44 | 54 | 57 | 59 | 72..=74 | 79..=81 | 84 | 87 | 89 | 92..=96 | 104
+            | 108 => {
+                return Stop::unported(&format!("P_CrossSpecialLine for special {special}"));
+            }
+            _ => {}
+        }
         Ok(())
     }
 

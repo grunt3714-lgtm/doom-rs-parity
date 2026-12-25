@@ -1,11 +1,12 @@
-//! Monsters (`p_enemy.c`): so far only how they look for the player, because
-//! one thing does it in games without monsters, too: the eye of the last boss.
+//! Monsters (`p_enemy.c`): so far only what happens in games without them,
+//! too. The eye of the last boss looks for the player, and the player and
+//! barrels are hurt and die.
 
 use crate::{
     fixed::{approx_distance, FRACUNIT},
-    game::Game,
-    info::{MF_AMBUSH, MF_SHOOTABLE, MT_CYBORG, MT_SPIDER},
-    sounds::{SFX_BGSIT1, SFX_BGSIT2, SFX_POSIT1, SFX_POSIT3},
+    game::{Game, GameMode},
+    info::{MF_AMBUSH, MF_SHOOTABLE, MF_SOLID, MT_CYBORG, MT_SPIDER},
+    sounds::*,
     stop::Stop,
     tables::{point_to_angle2, ANG270, ANG90},
     thinker::ThinkerId,
@@ -53,6 +54,52 @@ impl Game {
             self.start_sound(origin, sound);
         }
         self.set_mobj_state(actor, seestate)?;
+        Ok(())
+    }
+
+    /// `A_Pain`
+    pub(crate) fn pain(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let sound = self.defs.mobjinfo[self.thinkers[actor].kind].painsound;
+        if sound != 0 {
+            self.start_sound(SoundOrigin::Thing(actor), sound);
+        }
+        Ok(())
+    }
+
+    /// `A_PlayerScream`: DOOM II has another one for a hard death.
+    pub(crate) fn player_scream(&mut self, mo: ThinkerId) -> Result<(), Stop> {
+        let hard = self.mode == GameMode::Commercial && self.thinkers[mo].health < -50;
+        let sound = if hard { SFX_PDIEHI } else { SFX_PLDETH };
+        self.start_sound(SoundOrigin::Thing(mo), sound);
+        Ok(())
+    }
+
+    /// `A_XScream`: torn to pieces.
+    pub(crate) fn xscream(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        self.start_sound(SoundOrigin::Thing(actor), SFX_SLOP);
+        Ok(())
+    }
+
+    /// `A_Scream`
+    pub(crate) fn scream(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let kind = self.thinkers[actor].kind;
+        let sound = match self.defs.mobjinfo[kind].deathsound {
+            0 => return Ok(()),
+            SFX_PODTH1..=SFX_PODTH3 => SFX_PODTH1 + self.random.p_random() % 3,
+            SFX_BGDTH1..=SFX_BGDTH2 => SFX_BGDTH1 + self.random.p_random() % 2,
+            sound => sound,
+        };
+        let origin = match kind {
+            MT_SPIDER | MT_CYBORG => SoundOrigin::Nowhere,
+            _ => SoundOrigin::Thing(actor),
+        };
+        self.start_sound(origin, sound);
+        Ok(())
+    }
+
+    /// `A_Fall`: one can walk over it now.
+    pub(crate) fn fall(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        self.thinkers[actor].flags &= !MF_SOLID;
         Ok(())
     }
 

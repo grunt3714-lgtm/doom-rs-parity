@@ -16,12 +16,18 @@ pub const BOXBOTTOM: usize = 1;
 pub const BOXLEFT: usize = 2;
 pub const BOXRIGHT: usize = 3;
 
-/// `ML_TWOSIDED`, a flag of a line.
+/// `ML_BLOCKING`, a flag of a line: nothing but missiles can pass.
+pub const ML_BLOCKING: i16 = 1;
+/// `ML_BLOCKMONSTERS`: only the player and missiles can pass.
+pub const ML_BLOCKMONSTERS: i16 = 2;
+/// `ML_TWOSIDED`: there is a sector on either side.
 pub const ML_TWOSIDED: i16 = 4;
 /// `ML_DONTPEGTOP`: the upper texture hangs from the ceiling.
 pub const ML_DONTPEGTOP: i16 = 8;
 /// `ML_DONTPEGBOTTOM`: the lower or middle texture stands on the floor.
 pub const ML_DONTPEGBOTTOM: i16 = 16;
+/// `ML_SECRET`: the automap shows it as a wall, and monsters leave it alone.
+pub const ML_SECRET: i16 = 32;
 /// `ML_MAPPED`: the player has seen the line, so the automap shows it.
 pub const ML_MAPPED: i16 = 256;
 
@@ -31,7 +37,8 @@ pub const NF_SUBSECTOR: u16 = 0x8000;
 /// Shift from a distance to the origin of the block map to a block.
 pub const MAPBLOCKSHIFT: u32 = FRACBITS + 7;
 
-const MAXRADIUS: Fixed = 32 * FRACUNIT;
+/// No thing is wider, so those in reach are at most one block away.
+pub(crate) const MAXRADIUS: Fixed = 32 * FRACUNIT;
 
 /// Stands for the sector at address 0 (`GetSectorAtNullAddress`), which lies
 /// behind a two-sided line without a second side. See `Level::sector`.
@@ -104,6 +111,8 @@ pub struct Line {
     pub slopetype: SlopeType,
     pub frontsector: usize,
     pub backsector: Option<usize>,
+    /// `Game::validcount` when the line was last looked at.
+    pub validcount: i32,
 }
 
 /// `seg_t`
@@ -341,6 +350,7 @@ impl Level {
                     -1 => None,
                     side => Some(sector(side)?),
                 },
+                validcount: 0,
             });
         }
         Ok(())
@@ -510,6 +520,50 @@ impl Level {
             .map(|s| s.ceilingheight)
             .fold(Fixed::MAX, Fixed::min)
     }
+
+    /// `P_FindHighestCeilingSurrounding`: at least 0.
+    pub fn highest_ceiling_surrounding(&self, sector: usize) -> Fixed {
+        self.neighbours(sector)
+            .map(|s| s.ceilingheight)
+            .fold(0, Fixed::max)
+    }
+
+    /// `P_FindLowestFloorSurrounding`: at most the sector's own.
+    pub fn lowest_floor_surrounding(&self, sector: usize) -> Fixed {
+        self.neighbours(sector)
+            .map(|s| s.floorheight)
+            .fold(self.sectors[sector].floorheight, Fixed::min)
+    }
+
+    /// `P_FindHighestFloorSurrounding`: at least -500.
+    pub fn highest_floor_surrounding(&self, sector: usize) -> Fixed {
+        self.neighbours(sector)
+            .map(|s| s.floorheight)
+            .fold(-500 * FRACUNIT, Fixed::max)
+    }
+
+    /// `P_FindNextHighestFloor`: the lowest floor around a sector that is
+    /// higher than its own, which is the answer if there is none. The original
+    /// has room for so many floors, and one more changes what it looks for.
+    pub fn next_highest_floor(&self, sector: usize) -> Result<Fixed, String> {
+        const MAX_ADJOINING_SECTORS: usize = 20;
+        let own = self.sectors[sector].floorheight;
+        let mut height = own;
+        let mut higher = Vec::new();
+        for floor in self.neighbours(sector).map(|s| s.floorheight) {
+            if floor > height {
+                match higher.len() {
+                    n if n == MAX_ADJOINING_SECTORS + 1 => height = floor,
+                    n if n == MAX_ADJOINING_SECTORS + 2 => {
+                        return Err("Sector with more than 22 adjoining sectors".into());
+                    }
+                    _ => {}
+                }
+                higher.push(floor);
+            }
+        }
+        Ok(higher.into_iter().min().unwrap_or(own))
+    }
 }
 
 /// `M_AddToBox`. The first point sets only one edge in each direction.
@@ -588,6 +642,11 @@ impl BlockMap {
     pub fn block_at(&self, x: Fixed, y: Fixed) -> Option<usize> {
         let x = x.wrapping_sub(self.orgx) >> MAPBLOCKSHIFT;
         let y = y.wrapping_sub(self.orgy) >> MAPBLOCKSHIFT;
+        self.block(x, y)
+    }
+
+    /// The number of the block in this column and row, if there is one.
+    pub fn block(&self, x: i32, y: i32) -> Option<usize> {
         ((0..self.width).contains(&x) && (0..self.height).contains(&y))
             .then_some((y * self.width + x) as usize)
     }

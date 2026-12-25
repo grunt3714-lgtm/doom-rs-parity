@@ -1,7 +1,10 @@
 //! The list of everything that acts on its own (`p_tick.c`).
 
 use crate::{
+    ceilings::Ceiling,
+    floors::Floor,
     mobj::Mobj,
+    plats::Plat,
     spec::{Door, FireFlicker, Glow, LightFlash, Strobe},
 };
 use std::{
@@ -23,6 +26,9 @@ pub enum Thinker {
     Glow(Glow),
     FireFlicker(FireFlicker),
     Door(Door),
+    Floor(Floor),
+    Plat(Plat),
+    Ceiling(Ceiling),
     /// It is gone, but keeps its place until its next turn.
     Removed,
 }

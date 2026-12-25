@@ -191,13 +191,33 @@ impl Game {
                 l.think(&mut sectors[l.sector].lightlevel, &mut self.random);
             }
             Some(&mut Thinker::Door(mut door)) => {
-                self.vertical_door(&mut door)?;
-                if let Some(Thinker::Door(d)) = self.thinkers.get_mut(id) {
-                    *d = door;
-                }
+                let done = self.vertical_door(&mut door)?;
+                self.moved(id, Thinker::Door(door), done);
+            }
+            Some(&mut Thinker::Floor(mut floor)) => {
+                let done = self.move_floor(&mut floor)?;
+                self.moved(id, Thinker::Floor(floor), done);
+            }
+            Some(&mut Thinker::Plat(mut plat)) => {
+                let done = self.plat_raise(id, &mut plat)?;
+                self.moved(id, Thinker::Plat(plat), done);
+            }
+            Some(&mut Thinker::Ceiling(mut ceiling)) => {
+                let done = self.move_ceiling(id, &mut ceiling)?;
+                self.moved(id, Thinker::Ceiling(ceiling), done);
             }
         }
         Ok(())
+    }
+
+    /// Puts back what moves a sector after its turn, or removes it if it is
+    /// done.
+    fn moved(&mut self, id: ThinkerId, mover: Thinker, done: bool) {
+        if done {
+            self.thinkers.remove(id);
+        } else if let Some(thinker) = self.thinkers.get_mut(id) {
+            *thinker = mover;
+        }
     }
 }
 
