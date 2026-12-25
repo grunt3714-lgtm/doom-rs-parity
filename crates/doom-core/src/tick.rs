@@ -192,7 +192,8 @@ impl Game {
             // Each of the four has one tic out of 128 for the message.
             let turn = self.gametic & 31 == 0 && (self.gametic >> 5) as usize % MAXPLAYERS == who;
             if turn && self.turbodetected[who] {
-                let name = self.defs.strings.get(PLAYER_NAMES[who]);
+                // Never the name that the game data may have.
+                let name = PLAYER_NAMES[who];
                 self.players[self.console].message = Some(format!("{name} is turbo!"));
                 self.turbodetected[who] = false;
             }

@@ -345,8 +345,9 @@ impl StatusPics {
             // `ST_refreshBackground`
             video::draw_patch(&mut self.backing, 0, 0, Patch::new(wad.lump(self.bar)?))?;
             if game.netgame {
-                // The colour of the player behind the face.
-                let back = wad.lump_by_name(&format!("STFB{}", game.shown))?;
+                // The colour behind the face. It is the first player's for all, as
+                // the original chose it before the demo started.
+                let back = wad.lump_by_name("STFB0")?;
                 video::draw_patch(&mut self.backing, 143, 0, Patch::new(back))?;
             }
             let size = (WIDTH as i32, ST_HEIGHT as i32);
