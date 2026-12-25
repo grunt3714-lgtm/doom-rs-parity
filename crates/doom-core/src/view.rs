@@ -81,7 +81,7 @@ fn place_player(game: &mut Game, x: i32, y: i32, angle: i32) -> Result<(), Strin
     let x = place(&mut vertexes.iter().map(|v| v.x), x);
     let y = place(&mut vertexes.iter().map(|v| v.y), y);
 
-    let id = game.player.mo.ok_or("there is no player")?;
+    let id = game.players[game.who].mo.ok_or("there is no player")?;
     game.unset_thing_position(id);
     if let Some(mo) = game.thinkers.mobj_mut(id) {
         (mo.x, mo.y) = (x, y);
@@ -93,9 +93,9 @@ fn place_player(game: &mut Game, x: i32, y: i32, angle: i32) -> Result<(), Strin
     let sector = game.level.subsectors[mo.subsector].sector;
     mo.z = game.level.sectors[sector].floorheight;
     mo.angle = (angle as Angle) << ANGLETOFINESHIFT;
-    game.player.viewz = mo.z.wrapping_add(VIEWHEIGHT);
+    game.players[game.who].viewz = mo.z.wrapping_add(VIEWHEIGHT);
     // The weapon that starting the level raised is not in the picture.
-    for psp in &mut game.player.psprites {
+    for psp in &mut game.players[game.who].psprites {
         psp.state = None;
     }
     Ok(())
@@ -110,9 +110,9 @@ mod tests {
     fn a_view_does_not_show_the_weapon() {
         let mut game = room(0, &[PLAYER]);
         game.init_new(2, 1, 1).unwrap();
-        assert!(game.player.psprites[0].state.is_some());
+        assert!(game.players[game.who].psprites[0].state.is_some());
         place_player(&mut game, 500, 500, 0).unwrap();
-        assert!(game.player.psprites.iter().all(|p| p.state.is_none()));
+        assert!(game.players[game.who].psprites.iter().all(|p| p.state.is_none()));
     }
 
     #[test]

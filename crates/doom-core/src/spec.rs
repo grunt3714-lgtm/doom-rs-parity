@@ -177,7 +177,7 @@ impl Game {
     ) -> Result<(), Stop> {
         let special = self.level.lines[line].special;
         let mobj = &self.thinkers[thing];
-        let is_player = mobj.player;
+        let is_player = mobj.player.is_some();
         if !is_player {
             let missile = matches!(
                 mobj.kind,
@@ -280,7 +280,7 @@ impl Game {
             107 => _ = self.do_door(line, DoorKind::BlazeClose),
             120 => _ = self.do_plat(line, PlatKind::BlazeDownWaitUpStay)?,
             124 => self.secret_exit_level(),
-            126 if self.thinkers[thing].player => {}
+            126 if self.thinkers[thing].player.is_some() => {}
             126 => _ = self.teleport(line, side, thing)?,
             128 => _ = self.do_floor(line, FloorKind::RaiseToNearest)?,
             129 => _ = self.do_floor(line, FloorKind::RaiseTurbo)?,
@@ -293,7 +293,7 @@ impl Game {
     /// the player only.
     pub(crate) fn shoot_special_line(&mut self, thing: ThinkerId, line: usize) -> Result<(), Stop> {
         let special = self.level.lines[line].special;
-        if !self.thinkers[thing].player && special != 46 {
+        if self.thinkers[thing].player.is_none() && special != 46 {
             return Ok(());
         }
         // The switch changes even if nothing happens.
@@ -314,7 +314,7 @@ impl Game {
             return Ok(());
         }
         let hurts_now = self.leveltime & 0x1f == 0;
-        let suit = self.player.powers[PW_IRONFEET] != 0;
+        let suit = self.players[self.who].powers[PW_IRONFEET] != 0;
         match self.level.sectors[sector].special {
             special @ (5 | 7) => {
                 if !suit && hurts_now {
@@ -329,16 +329,16 @@ impl Game {
                 }
             }
             9 => {
-                self.player.secretcount += 1;
+                self.players[self.who].secretcount += 1;
                 self.level.sectors[sector].special = 0;
             }
             // The end of the first episode.
             11 => {
-                self.player.cheats &= !CF_GODMODE;
+                self.players[self.who].cheats &= !CF_GODMODE;
                 if hurts_now {
                     self.damage_mobj(mo, None, None, 20)?;
                 }
-                if self.player.health <= 10 {
+                if self.players[self.who].health <= 10 {
                     self.exit_level();
                 }
             }

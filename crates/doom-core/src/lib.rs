@@ -21,7 +21,7 @@ mod finale;
 pub mod fixed;
 pub mod floors;
 pub mod fnv;
-mod frames;
+pub mod frames;
 pub mod game;
 mod gfx;
 pub mod info;
@@ -51,6 +51,7 @@ pub mod plats;
 pub mod pspr;
 pub mod random;
 pub mod render;
+pub mod savefile;
 pub mod savegame;
 mod sight;
 mod sim;
@@ -108,7 +109,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "sim" => frames::run(frames::Output::State, case, load),
         "video" => frames::run(frames::Output::Picture, case, load),
         "audio" => frames::run(frames::Output::Sound, case, load),
-        "full" => Err(Failure::NotImplemented("full")),
+        "full" => frames::run(frames::Output::Both, case, load),
         other => Err(Failure::Bad(format!("unknown mode {other}"))),
     }
 }

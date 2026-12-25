@@ -155,7 +155,7 @@ impl Game {
             return Ok(false);
         }
         // Monsters open doors, but no secret ones.
-        if !self.thinkers[thing].player
+        if self.thinkers[thing].player.is_none()
             && (ld.flags & ML_SECRET != 0 || !matches!(ld.special, 1 | 32..=34))
         {
             return Ok(false);

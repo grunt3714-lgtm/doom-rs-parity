@@ -402,7 +402,70 @@ fn fill_in(game: &Game, format: &str, text: &str, size: usize) -> Result<String,
     Ok(cut(format!("{before}{text}{after}"), size))
 }
 
+/// The settings that are kept from one run to the next, with their names in the
+/// original's `default.cfg` and their greatest values.
+const SETTINGS: [(&str, i32); 7] = [
+    ("mouse_sensitivity", 9),
+    ("sfx_volume", 15),
+    ("music_volume", 15),
+    ("show_messages", 1),
+    ("screenblocks", 11),
+    ("detaillevel", 1),
+    ("usegamma", GAMMA_MESSAGES.len() as i32 - 1),
+];
+
 impl Game {
+    /// Every setting: its name and its value.
+    pub fn settings(&self) -> impl Iterator<Item = (&'static str, i32)> {
+        let m = &self.menu;
+        let values = [
+            m.sensitivity,
+            m.sfx_volume,
+            m.music_volume,
+            i32::from(m.show_messages),
+            m.blocks,
+            i32::from(m.low_detail),
+            m.gamma as i32,
+        ];
+        SETTINGS.into_iter().zip(values).map(|((name, _), value)| (name, value))
+    }
+
+    /// Changes a setting before the first frame. False if there is no such
+    /// setting or it cannot have this value.
+    pub fn set(&mut self, name: &str, value: i32) -> bool {
+        let least = if name == "screenblocks" { 3 } else { 0 };
+        let known = |&(n, most): &(&str, i32)| n == name && (least..=most).contains(&value);
+        if !SETTINGS.iter().any(known) {
+            return false;
+        }
+        let m = &mut self.menu;
+        match name {
+            "mouse_sensitivity" => m.sensitivity = value,
+            "sfx_volume" => {
+                m.sfx_volume = value;
+                self.sfx_volume = value * 8;
+            }
+            "music_volume" => {
+                m.music_volume = value;
+                self.sound.set_music_volume(value * 8);
+            }
+            "show_messages" => m.show_messages = value != 0,
+            "usegamma" => {
+                m.gamma = value as usize;
+                m.new_gamma = true;
+            }
+            _ => {
+                if name == "screenblocks" {
+                    m.blocks = value;
+                } else {
+                    m.low_detail = value != 0;
+                }
+                m.new_size = Some((m.blocks, m.low_detail));
+            }
+        }
+        true
+    }
+
     fn menu_noise(&mut self, sfx: i32) {
         self.start_sound(SoundOrigin::Nowhere, sfx);
     }
@@ -647,6 +710,10 @@ impl Game {
     }
 
     fn menu_load(&mut self, _: i32) -> Result<(), Stop> {
+        if self.netgame {
+            self.menu_ask(LOADNET, None);
+            return Ok(());
+        }
         self.menu.show(Page::Load);
         self.read_save_names();
         Ok(())
@@ -718,6 +785,10 @@ impl Game {
 
     /// `M_QuickLoad`
     fn quick_load(&mut self) -> Result<(), Stop> {
+        if self.netgame {
+            self.menu_ask(QLOADNET, None);
+            return Ok(());
+        }
         let QuickSlot::Slot(slot) = self.menu.quick_slot else {
             self.menu_ask(QSAVESPOT, None);
             return Ok(());
@@ -882,7 +953,9 @@ impl Game {
             GameMode::Commercial => QUIT_SOUNDS_2,
             _ => QUIT_SOUNDS,
         };
-        self.menu_noise(sounds[(self.gametic >> 2 & 7) as usize]);
+        if !self.netgame {
+            self.menu_noise(sounds[(self.gametic >> 2 & 7) as usize]);
+        }
         Err(Stop::Quit)
     }
 }
@@ -1083,5 +1156,19 @@ mod tests {
             (0..12).for_each(|_| _ = press(&mut g, key));
             assert_eq!(g.menu.new_size, Some((size, false)));
         }
+    }
+
+    #[test]
+    fn settings_are_set_by_their_names() {
+        let mut g = play();
+        let before: Vec<_> = g.settings().collect();
+        for (name, value) in &before {
+            assert!(g.set(name, *value), "{name}");
+        }
+        assert_eq!(g.settings().collect::<Vec<_>>(), before);
+        assert!(g.set("sfx_volume", 3) && g.set("usegamma", 2) && g.set("show_messages", 0));
+        assert!(!g.set("sfx_volume", 16) && !g.set("screenblocks", 2) && !g.set("name", 1));
+        let after: Vec<_> = g.settings().map(|(_, value)| value).collect();
+        assert_eq!((after[1], after[3], after[6], g.sfx_volume), (3, 0, 2, 24));
     }
 }

@@ -62,7 +62,8 @@ impl Game {
             self.is_boss_here(kind)
         };
         // The dead do not win.
-        if !matters || self.player.health <= 0 || !self.is_last_of_its_kind(mo) {
+        let alive = self.who_plays().any(|i| self.players[i].health > 0);
+        if !matters || !alive || !self.is_last_of_its_kind(mo) {
             return Ok(());
         }
         match (commercial, self.episode, self.map) {
@@ -251,10 +252,10 @@ mod tests {
         g.boss_death(first).unwrap();
         assert_eq!(g.action, GameAction::Nothing);
         g.thinkers[last].health = 0;
-        g.player.health = 0;
+        g.players[g.who].health = 0;
         g.boss_death(last).unwrap();
         assert_eq!(g.action, GameAction::Nothing);
-        g.player.health = 1;
+        g.players[g.who].health = 1;
         g.boss_death(last).unwrap();
         assert_eq!(g.action, GameAction::Completed);
     }

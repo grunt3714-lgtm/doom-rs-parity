@@ -326,12 +326,13 @@ impl Renderer {
 
     /// `R_DrawPlayerSprites`: the weapon in the player's hands and its flash.
     fn draw_player_sprites(&mut self, game: &Game, screen: &mut [u8]) -> Result<(), String> {
-        let Some(mo) = game.player.mo.and_then(|id| game.thinkers.mobj(id)) else {
+        let player = &game.players[game.view_player];
+        let Some(mo) = player.mo.and_then(|id| game.thinkers.mobj(id)) else {
             return Ok(());
         };
         let sector = game.level.sector(game.level.subsectors[mo.subsector].sector);
         let lights = self.light_row(sector.lightlevel.into(), 0);
-        for psp in game.player.psprites {
+        for psp in player.psprites {
             self.draw_psprite(game, screen, psp, lights)?;
         }
         Ok(())
@@ -358,7 +359,7 @@ impl Renderer {
         };
 
         // Invisibility blinks before it ends.
-        let invisibility = game.player.powers[PW_INVISIBILITY];
+        let invisibility = game.players[game.view_player].powers[PW_INVISIBILITY];
         let colormap = if invisibility > 4 * 32 || invisibility & 8 != 0 {
             None
         } else if self.eye.fixedcolormap.is_some() {
@@ -421,8 +422,8 @@ mod tests {
         let r = Renderer::new(&sprites, 9, false).unwrap();
         let mut game = room(0, things);
         game.init_new(2, 1, 1).unwrap();
-        game.player.viewz = 41 * FRACUNIT;
-        game.player.psprites = Default::default();
+        game.players[game.who].viewz = 41 * FRACUNIT;
+        game.players[game.who].psprites = Default::default();
         // The level is loaded; from here on only the pictures are read.
         game.wad = sprites;
         (game, r)
@@ -495,14 +496,14 @@ mod tests {
     fn the_weapon_is_in_front_and_blinks_before_invisibility_ends() {
         let (mut game, mut r) = game_and_renderer(&[PLAYER]);
         let state = game.defs.states.iter().position(|s| s.sprite == 0 && s.frame == 0);
-        game.player.psprites[0] = Psprite {
+        game.players[game.who].psprites[0] = Psprite {
             state: state.map(|s| s as i32),
             tics: -1,
             sx: 160 * FRACUNIT + FRACUNIT / 2,
             sy: 100 * FRACUNIT,
         };
         for (left, shadow) in [(0, false), (129, true), (128, false), (8, true), (7, false)] {
-            game.player.powers[PW_INVISIBILITY] = left;
+            game.players[game.who].powers[PW_INVISIBILITY] = left;
             r.setup_frame(&game).unwrap();
             let mut screen = vec![9; WIDTH * HEIGHT];
             r.draw_masked(&game, &mut screen).unwrap();

@@ -70,10 +70,10 @@ impl Game {
     /// The part of `ST_Responder` for a key that goes down.
     pub(crate) fn cheat_responder(&mut self, key: i32) -> Result<(), Stop> {
         let key = key as u8;
-        if self.skill != SK_NIGHTMARE {
+        if !self.netgame && self.skill != SK_NIGHTMARE {
             self.type_cheat(key)?;
         }
-        if self.typed.clev.check(&self.defs.cheats.clev, key) {
+        if !self.netgame && self.typed.clev.check(&self.defs.cheats.clev, key) {
             self.warp_cheat();
         }
         Ok(())
@@ -86,13 +86,13 @@ impl Game {
         let (typed, cheats) = (&mut self.typed, &self.defs.cheats);
         let noclip = if commercial { &cheats.commercial_noclip } else { &cheats.noclip };
         if typed.god.check(&cheats.god, key) {
-            self.player.cheats ^= CF_GODMODE;
-            if self.player.cheats & CF_GODMODE != 0 {
+            self.players[self.who].cheats ^= CF_GODMODE;
+            if self.players[self.who].cheats & CF_GODMODE != 0 {
                 let health = self.defs.misc.god_mode_health;
-                if let Some(mo) = self.player.mo {
+                if let Some(mo) = self.players[self.who].mo {
                     self.thinkers[mo].health = health;
                 }
-                self.player.health = health;
+                self.players[self.who].health = health;
                 self.tell(STSTR_DQDON);
             } else {
                 self.tell(STSTR_DQDOFF);
@@ -104,23 +104,23 @@ impl Game {
         } else if typed.ammo.check(&cheats.ammo, key) {
             let misc = &self.defs.misc;
             self.give_arsenal(misc.idkfa_armor, misc.idkfa_armor_class);
-            self.player.cards.fill(true);
+            self.players[self.who].cards.fill(true);
             self.tell(STSTR_KFAADDED);
         } else if typed.mus.check(&cheats.mus, key) {
             self.music_cheat()?;
         } else if typed.noclip.check(noclip, key) {
-            self.player.cheats ^= CF_NOCLIP;
-            let on = self.player.cheats & CF_NOCLIP != 0;
+            self.players[self.who].cheats ^= CF_NOCLIP;
+            let on = self.players[self.who].cheats & CF_NOCLIP != 0;
             self.tell(if on { STSTR_NCON } else { STSTR_NCOFF });
         }
 
         for power in 0..6 {
             if self.typed.powerup[power].check(&self.defs.cheats.powerup[power], key) {
-                if self.player.powers[power] == 0 {
+                if self.players[self.who].powers[power] == 0 {
                     self.give_power(power);
                 } else {
                     // It ends with the next tic, or now.
-                    self.player.powers[power] = i32::from(power != PW_STRENGTH);
+                    self.players[self.who].powers[power] = i32::from(power != PW_STRENGTH);
                 }
                 self.tell(STSTR_BEHOLDX);
             }
@@ -130,21 +130,21 @@ impl Game {
         if typed.powerup[6].check(&cheats.powerup[6], key) {
             self.tell(STSTR_BEHOLD);
         } else if typed.choppers.check(&cheats.choppers, key) {
-            self.player.weaponowned[WP_CHAINSAW] = true;
-            self.player.powers[PW_INVULNERABILITY] = 1;
+            self.players[self.who].weaponowned[WP_CHAINSAW] = true;
+            self.players[self.who].powers[PW_INVULNERABILITY] = 1;
             self.tell(STSTR_CHOPPERS);
         } else if typed.mypos.check(&cheats.mypos, key) {
             let mo = &self.thinkers[self.player_mo()];
             let mut text = format!("ang=0x{:x};x,y=(0x{:x},0x{:x})", mo.angle, mo.x, mo.y);
             text.truncate(POSITION_SIZE - 1);
-            self.player.message = Some(text);
+            self.players[self.who].message = Some(text);
         }
         Ok(())
     }
 
     /// All weapons with all their ammunition, and armor.
     fn give_arsenal(&mut self, armor: i32, class: i32) {
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         player.armorpoints = armor;
         player.armortype = class;
         player.weaponowned.fill(true);
@@ -215,7 +215,7 @@ mod tests {
     /// Types a word, and tells what the player is told.
     fn say(g: &mut Game, word: &str) -> Option<String> {
         word.bytes().for_each(|c| g.cheat_responder(c.into()).unwrap());
-        g.player.message.take()
+        g.players[g.who].message.take()
     }
 
     #[test]
@@ -232,15 +232,16 @@ mod tests {
     fn cheats_give_things() {
         let mut g = play();
         say(&mut g, "idkfa");
-        assert_eq!((g.player.armorpoints, g.player.cards), (200, [true; 6]));
-        assert_eq!((g.player.ammo, g.player.weaponowned), (g.player.maxammo, [true; 9]));
+        assert_eq!((g.players[g.who].armorpoints, g.players[g.who].cards), (200, [true; 6]));
+        let p = &g.players[g.who];
+        assert_eq!((p.ammo, p.weaponowned), (p.maxammo, [true; 9]));
         say(&mut g, "idbeholdl");
-        assert!(g.player.powers[PW_INFRARED] > 1);
+        assert!(g.players[g.who].powers[PW_INFRARED] > 1);
         say(&mut g, "idbeholdl");
-        assert_eq!(g.player.powers[PW_INFRARED], 1);
+        assert_eq!(g.players[g.who].powers[PW_INFRARED], 1);
         for expected in [1, 0] {
             say(&mut g, "idbeholds");
-            assert_eq!(g.player.powers[PW_STRENGTH], expected);
+            assert_eq!(g.players[g.who].powers[PW_STRENGTH], expected);
         }
         assert_eq!(say(&mut g, "idmypos").unwrap(), "ang=0x40000000;x,y=(0x400000,0x400000)");
     }

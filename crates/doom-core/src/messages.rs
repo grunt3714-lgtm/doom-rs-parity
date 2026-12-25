@@ -1,4 +1,4 @@
-//! The text over the view (`hu_stuff.c`, `hu_lib.c`), for one player: the
+//! The text over the view (`hu_stuff.c`, `hu_lib.c`), of one player: the
 //! message in the first line, and the title of the level, which belongs to the
 //! automap. Nobody can chat, but the original also erases the chat's line.
 
@@ -103,7 +103,7 @@ impl Game {
         if !hud.force && (hud.keep || !self.menu.show_messages) {
             return;
         }
-        if let Some(message) = self.player.message.take() {
+        if let Some(message) = self.players[self.shown].message.take() {
             hud.message.set(&message);
             hud.on = true;
             hud.counter = HU_MSGTIMEOUT;
@@ -298,7 +298,7 @@ mod tests {
         let mut g = room(0, &[PLAYER]);
         g.init_new(2, 1, 1).unwrap();
         assert_eq!(g.messages.title.text, b"E1M1: Hangar");
-        g.player.message = Some("x".repeat(99));
+        g.players[g.who].message = Some("x".repeat(99));
         g.message_ticker();
         assert_eq!(g.messages.message.text.len(), HU_MAXLINELENGTH);
         let tics = (1..).find(|_| {

@@ -107,7 +107,7 @@ impl Game {
 
     /// Whether the player has a key for a lock. If not, `message` says so.
     fn unlocks(&mut self, keys: [usize; 2], message: &str) -> bool {
-        let has_key = keys.iter().any(|&key| self.player.cards[key]);
+        let has_key = keys.iter().any(|&key| self.players[self.who].cards[key]);
         if !has_key {
             self.tell(message);
             self.start_sound(SoundOrigin::Nowhere, SFX_OOF);
@@ -117,7 +117,7 @@ impl Game {
 
     /// `EV_DoLockedDoor`: doors that a switch opens, with a key.
     pub(crate) fn do_locked_door(&mut self, line: usize, kind: DoorKind, thing: ThinkerId) -> bool {
-        if !self.thinkers[thing].player {
+        if self.thinkers[thing].player.is_none() {
             return false;
         }
         let unlocked = match self.level.lines[line].special {
@@ -196,7 +196,7 @@ impl Game {
     /// around. Without a sector behind the line it is a fatal error.
     pub(crate) fn vertical_door_line(&mut self, line: usize, thing: ThinkerId) -> Result<(), Stop> {
         let ld = self.level.lines[line];
-        let is_player = self.thinkers[thing].player;
+        let is_player = self.thinkers[thing].player.is_some();
         let locked = matches!(ld.special, 26..=28 | 32..=34);
         if locked && !is_player {
             return Ok(());
@@ -324,8 +324,8 @@ mod tests {
         g.level.lines[0].special = 133;
         let id = g.player_mo();
         assert!(!g.do_locked_door(0, DoorKind::BlazeOpen, id));
-        assert_eq!(g.player.message.as_deref(), Some(PD_BLUEO));
-        g.player.cards[IT_BLUESKULL] = true;
+        assert_eq!(g.players[g.who].message.as_deref(), Some(PD_BLUEO));
+        g.players[g.who].cards[IT_BLUESKULL] = true;
         assert!(g.do_locked_door(0, DoorKind::BlazeOpen, id));
     }
 

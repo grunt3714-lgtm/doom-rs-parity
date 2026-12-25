@@ -123,7 +123,7 @@ impl Game {
         if !std::mem::take(&mut self.title.advance) {
             return;
         }
-        self.player.state = PlayerState::Live;
+        self.players[self.console].state = PlayerState::Live;
         self.usergame = false;
         self.paused = false;
         self.action = GameAction::Nothing;
