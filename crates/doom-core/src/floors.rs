@@ -73,7 +73,7 @@ pub struct Floor {
     pub direction: i32,
     pub newspecial: i32,
     /// The new picture. It is a number of 16 bits, with two bytes behind it
-    /// that are 0 (see `Game::vertical_door_line`).
+    /// that are 0 (see `Game::turn_door`).
     pub texture: i32,
     pub floordestheight: Fixed,
     pub speed: Fixed,

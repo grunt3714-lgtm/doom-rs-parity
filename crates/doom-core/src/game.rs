@@ -28,6 +28,7 @@ pub const TICRATE: i32 = 35;
 
 // Skill levels (`skill_t`).
 pub const SK_BABY: i32 = 0;
+pub const SK_EASY: i32 = 1;
 pub const SK_NIGHTMARE: i32 = 4;
 
 /// Which DOOM the game data is for (`GameMode_t`).
@@ -266,6 +267,13 @@ pub struct Game {
     pub opening: Opening,
     /// Changes when the lines are looked at anew. See `Line::validcount`.
     pub validcount: i32,
+    /// `braintargets`: where the last boss sends its cubes, and
+    /// `braintargeton`, the next of them.
+    pub braintargets: Vec<ThinkerId>,
+    pub braintargeton: usize,
+    /// `easy` of `A_BrainSpit`: every other cube is left out in easy games.
+    /// It lives longer than a level.
+    pub brain_easy: bool,
     /// The player left through the secret exit.
     pub secret_exit: bool,
 }
@@ -318,6 +326,9 @@ impl Game {
             mv: Move::default(),
             opening: Opening::default(),
             validcount: 1,
+            braintargets: Vec::new(),
+            braintargeton: 0,
+            brain_easy: false,
             secret_exit: false,
         })
     }

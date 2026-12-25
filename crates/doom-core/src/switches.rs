@@ -235,3 +235,38 @@ impl Game {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::tests::{room, PLAYER};
+
+    #[test]
+    fn a_switch_is_pressed_once_or_turns_back() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        let id = g.player_mo();
+        let (off, on) = (g.switches[4], g.switches[5]);
+        let look = |g: &Game| (g.level.lines[0].special, g.level.sides[0].midtexture);
+        g.level.sides[0].midtexture = off;
+
+        // The back has no switch, and monsters do not use it.
+        g.level.lines[0].special = 61;
+        assert_eq!(g.use_special_line(id, 0, 1), Ok(false));
+        let imp = g.spawn_mobj(0, 0, 0, crate::info::MT_TROOP);
+        assert_eq!(g.use_special_line(imp, 0, 0), Ok(false));
+
+        assert_eq!(g.use_special_line(id, 0, 0), Ok(true));
+        assert_eq!(look(&g), (61, on));
+        let button = g.buttons[0].unwrap();
+        assert_eq!((button.texture, button.timer), (off, BUTTONTIME));
+        // Nothing happens while the door moves.
+        g.use_special_line(id, 0, 0).unwrap();
+        assert_eq!((look(&g), g.buttons[1].is_none()), ((61, on), true));
+
+        g.level.sectors[0].specialdata = None;
+        g.level.lines[0].special = 103;
+        g.use_special_line(id, 0, 0).unwrap();
+        assert_eq!(look(&g), (0, off));
+    }
+}

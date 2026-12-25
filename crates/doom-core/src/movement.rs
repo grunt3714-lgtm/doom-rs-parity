@@ -540,6 +540,49 @@ impl Move {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::tests::{room, PLAYER};
+
+    #[test]
+    fn a_wall_stops_one_direction_only() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        let id = g.player_mo();
+        let mo = &mut g.thinkers[id];
+        (mo.x, mo.momx, mo.momy) = (20 * FRACUNIT, -10 * FRACUNIT, 8 * FRACUNIT);
+        let (x, y) = (10 * FRACUNIT, 72 * FRACUNIT);
+        assert_eq!(g.try_move(id, x, y), Ok(false));
+        g.slide_move(id).unwrap();
+        let mo = &g.thinkers[id];
+        // It stays a little off the wall, and has all of its way along it.
+        assert!(mo.x > 16 * FRACUNIT && mo.x < 17 * FRACUNIT);
+        assert_eq!((mo.momx, mo.y > 71 * FRACUNIT), (0, true));
+    }
+
+    #[test]
+    fn what_a_ceiling_does_depends_on_the_thing() {
+        // A clip that lies there, one that was dropped, and a barrel.
+        let things: [&[i16]; 4] = [
+            PLAYER,
+            &[128, 64, 0, 2007, 7],
+            &[160, 64, 0, 2007, 7],
+            &[200, 64, 0, 2035, 7],
+        ];
+        let mut g = room(0, &things);
+        g.init_new(2, 1, 1).unwrap();
+        let ids: Vec<_> = g.thinkers.iter().map(|(id, _)| id).collect();
+        g.thinkers[ids[2]].flags |= MF_DROPPED;
+        g.level.sectors[0].ceilingheight = 8 * FRACUNIT;
+        assert_eq!(g.change_sector(0, 0), Ok(1));
+        assert_eq!(g.player.health, 100);
+        let there = |g: &Game, n: usize| g.thinkers.mobj(ids[n]).is_some();
+        assert_eq!([1, 2, 3].map(|n| there(&g, n)), [true, false, true]);
+        // Every fourth tic it hurts.
+        g.change_sector(0, 1).unwrap();
+        assert_eq!((g.player.health, g.thinkers[ids[3]].health), (90, 10));
+        g.leveltime = 1;
+        g.change_sector(0, 1).unwrap();
+        assert_eq!(g.player.health, 90);
+    }
 
     #[test]
     fn too_many_special_lines_write_over_other_variables() {

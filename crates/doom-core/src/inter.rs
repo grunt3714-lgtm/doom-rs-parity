@@ -449,3 +449,65 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::tests::{room, PLAYER};
+
+    fn start() -> (Game, ThinkerId) {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        let id = g.player_mo();
+        (g, id)
+    }
+
+    /// Lets the player touch a new thing of this kind. Whether it is gone.
+    fn touch(g: &mut Game, kind: usize) -> bool {
+        let mo = g.player_mo();
+        let item = g.spawn_mobj(0, 0, ONFLOORZ, kind);
+        g.touch_special_thing(item, mo).unwrap();
+        g.thinkers.mobj(item).is_none()
+    }
+
+    #[test]
+    fn only_what_is_of_use_is_picked_up() {
+        let (mut g, _) = start();
+        assert!(!touch(&mut g, MT_MISC11));
+        g.set_health(20);
+        // A medikit, whose special message never comes.
+        assert!(touch(&mut g, MT_MISC11));
+        let message = g.player.message.take();
+        assert_eq!(message.as_deref(), Some(GOTMEDIKIT));
+        assert_eq!((g.player.health, g.player.bonuscount), (45, BONUSADD));
+    }
+
+    #[test]
+    fn a_weapon_brings_ammunition_and_comes_up() {
+        let (mut g, _) = start();
+        assert!(touch(&mut g, MT_SHOTGUN));
+        assert_eq!(g.player.pendingweapon, WP_SHOTGUN);
+        assert_eq!(g.player.ammo[AM_SHELL as usize], 8);
+        // A second one is worth its shells.
+        assert!(touch(&mut g, MT_SHOTGUN));
+        assert_eq!(g.player.ammo[AM_SHELL as usize], 16);
+        g.player.ammo = g.player.maxammo;
+        assert!(!touch(&mut g, MT_SHOTGUN));
+    }
+
+    #[test]
+    fn armor_takes_its_part_until_it_is_used_up() {
+        let (mut g, id) = start();
+        g.player.give_armor(1);
+        g.player.armorpoints = 15;
+        g.damage_mobj(id, None, None, 30).unwrap();
+        assert_eq!((g.player.health, g.player.armorpoints), (80, 5));
+        g.damage_mobj(id, None, None, 30).unwrap();
+        let p = &g.player;
+        assert_eq!((p.health, p.armorpoints, p.armortype), (55, 0, 0));
+        g.damage_mobj(id, None, None, 60).unwrap();
+        assert_eq!((g.player.health, g.player.state), (0, PlayerState::Dead));
+        // The thing that is played knows how dead it is.
+        assert_eq!(g.thinkers[id].health, -5);
+    }
+}

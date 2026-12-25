@@ -267,3 +267,83 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ceilings::CeilingKind,
+        game::tests::{room, PLAYER},
+        plats::PlatKind,
+    };
+
+    /// The room is the sector with the tag of its own lines.
+    fn start() -> Game {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        g
+    }
+
+    #[test]
+    fn a_door_that_shuts_and_opens_again() {
+        let mut g = start();
+        // Nobody is in its way.
+        let id = g.player_mo();
+        g.unset_thing_position(id);
+        assert!(g.do_door(0, DoorKind::Close30ThenOpen));
+        assert!(!g.do_door(0, DoorKind::Open), "it moves already");
+        let mover = g.level.sectors[0].specialdata.unwrap();
+        let Some(&mut Thinker::Door(mut door)) = g.thinkers.get_mut(mover) else {
+            panic!("no door");
+        };
+        let mut heights = Vec::new();
+        let mut tics = 0;
+        loop {
+            tics += 1;
+            let done = g.vertical_door(&mut door).unwrap();
+            heights.push(g.level.sectors[0].ceilingheight / FRACUNIT);
+            if done {
+                break;
+            }
+        }
+        // One more step than its way takes shows that it is at the end.
+        assert_eq!(tics, 65 + 30 * TICRATE + 65);
+        assert_eq!((heights[0], heights[64], heights[tics as usize - 1]), (126, 0, 128));
+        assert_eq!(g.level.sectors[0].specialdata, None);
+    }
+
+    #[test]
+    fn a_key_opens_a_locked_door() {
+        let mut g = start();
+        g.level.lines[0].special = 133;
+        let id = g.player_mo();
+        assert!(!g.do_locked_door(0, DoorKind::BlazeOpen, id));
+        assert_eq!(g.player.message.as_deref(), Some(PD_BLUEO));
+        g.player.cards[IT_BLUESKULL] = true;
+        assert!(g.do_locked_door(0, DoorKind::BlazeOpen, id));
+    }
+
+    #[test]
+    fn a_door_line_changes_whatever_moves_its_sector() {
+        let mut g = start();
+        g.do_plat(0, PlatKind::DownWaitUpStay).unwrap();
+        let lift = g.level.sectors[0].specialdata.unwrap();
+        g.turn_door(lift, false);
+        g.turn_door(lift, true);
+        let Some(&mut Thinker::Plat(plat)) = g.thinkers.get_mut(lift) else {
+            panic!("no lift");
+        };
+        assert_eq!((plat.wait, plat.count), (-1, 0));
+
+        let mut g = start();
+        g.do_ceiling(0, CeilingKind::LowerToFloor);
+        let ceiling = g.level.sectors[0].specialdata.unwrap();
+        for speed in [-1, 1, -1] {
+            g.turn_door(ceiling, true);
+            let Some(&mut Thinker::Ceiling(c)) = g.thinkers.get_mut(ceiling) else {
+                panic!("no ceiling");
+            };
+            assert_eq!(c.speed, speed);
+        }
+    }
+}

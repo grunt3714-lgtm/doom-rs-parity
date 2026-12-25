@@ -30,14 +30,4 @@ impl Game {
     pub(crate) fn fire_weapon(&mut self) -> Result<(), Stop> {
         Stop::unported("P_FireWeapon")
     }
-
-    /// The part of `P_CheckSight` (`p_sight.c`) after the REJECT table: is the
-    /// line between the two free?
-    pub(crate) fn line_of_sight(
-        &mut self,
-        _from: ThinkerId,
-        _to: ThinkerId,
-    ) -> Result<bool, Stop> {
-        Stop::unported("P_CheckSight")
-    }
 }

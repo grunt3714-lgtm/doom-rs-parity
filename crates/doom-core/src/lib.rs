@@ -38,6 +38,7 @@ pub mod plats;
 pub mod pspr;
 pub mod random;
 pub mod render;
+mod sight;
 mod sim;
 mod snd;
 pub mod sounds;
