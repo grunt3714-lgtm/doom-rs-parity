@@ -10,7 +10,7 @@ use crate::{
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
     items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
-    maputl::Opening,
+    maputl::{Divline, Opening},
     movement::Move,
     plats::MAXPLATS,
     random::Random,
@@ -268,6 +268,10 @@ pub struct Game {
     pub mv: Move,
     /// The opening of the line that was looked at last.
     pub opening: Opening,
+    /// The way that was looked along last (`trace`).
+    pub trace: Divline,
+    /// `bulletslope`: how far up or down the player's bullets go.
+    pub bulletslope: Fixed,
     /// Changes when the lines are looked at anew. See `Line::validcount`.
     pub validcount: i32,
     /// `braintargets`: where the last boss sends its cubes, and
@@ -328,6 +332,8 @@ impl Game {
             ceilingline: None,
             mv: Move::default(),
             opening: Opening::default(),
+            trace: Divline::default(),
+            bulletslope: 0,
             validcount: 1,
             braintargets: Vec::new(),
             braintargeton: 0,

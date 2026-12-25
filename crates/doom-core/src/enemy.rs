@@ -1,12 +1,14 @@
 //! Monsters (`p_enemy.c`): so far only what happens in games without them,
-//! too. The eye of the last boss looks for the player, and the player and
-//! barrels are hurt and die. Monsters that see the player stop the program, as
+//! too. The eye of the last boss looks for the player and hears shots, and the
+//! player and barrels are hurt, die and explode. Monsters that see the player stop the program, as
 //! what they do then is not ported yet.
 
 use crate::{
-    fixed::{approx_distance, FRACUNIT},
+    attack::MELEERANGE,
+    fixed::approx_distance,
     game::{Game, GameMode, SK_EASY},
     info::*,
+    level::{ML_SOUNDBLOCK, ML_TWOSIDED},
     sounds::*,
     stop::Stop,
     tables::{point_to_angle2, ANG270, ANG90},
@@ -16,9 +18,52 @@ use crate::{
 
 /// The room in `braintargets`.
 const MAXBRAINTARGETS: usize = 32;
-const MELEERANGE: i32 = 64 * FRACUNIT;
 
 impl Game {
+    /// `P_NoiseAlert`: `target` can be heard at the place of `emitter`, and
+    /// from there on through every opening.
+    pub(crate) fn noise_alert(&mut self, target: ThinkerId, emitter: ThinkerId) {
+        self.validcount = self.validcount.wrapping_add(1);
+        let sector = self.level.subsectors[self.thinkers[emitter].subsector].sector;
+        self.recursive_sound(sector, 0, target);
+    }
+
+    /// `P_RecursiveSound`: `muffled` counts the lines on the way that let only
+    /// one noise through.
+    fn recursive_sound(&mut self, sector: usize, muffled: i32, target: ThinkerId) {
+        let sec = &mut self.level.sectors[sector];
+        if sec.validcount == self.validcount && sec.soundtraversed <= muffled + 1 {
+            return;
+        }
+        sec.validcount = self.validcount;
+        sec.soundtraversed = muffled + 1;
+        sec.soundtarget = Some(target);
+
+        for i in 0..self.level.sectors[sector].lines.len() {
+            let line = self.level.sectors[sector].lines[i];
+            let ld = self.level.lines[line];
+            if ld.flags & ML_TWOSIDED == 0 || self.line_opening(line).range <= 0 {
+                continue;
+            }
+            // Behind an opening there is a sector.
+            let other = match ld.backsector {
+                Some(back) if ld.frontsector == sector => back,
+                _ => ld.frontsector,
+            };
+            if ld.flags & ML_SOUNDBLOCK == 0 {
+                self.recursive_sound(other, muffled, target);
+            } else if muffled == 0 {
+                self.recursive_sound(other, 1, target);
+            }
+        }
+    }
+
+    /// `A_Explode`: a rocket or a barrel. `target` is who fired it or who hit
+    /// it before.
+    pub(crate) fn explode(&mut self, thing: ThinkerId) -> Result<(), Stop> {
+        self.radius_attack(thing, self.thinkers[thing].target, 128)
+    }
+
     /// `A_Look`: stay until the player is seen or heard.
     pub(crate) fn look(&mut self, actor: ThinkerId) -> Result<(), Stop> {
         let a = &mut self.thinkers[actor];

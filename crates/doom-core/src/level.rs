@@ -28,6 +28,8 @@ pub const ML_DONTPEGTOP: i16 = 8;
 pub const ML_DONTPEGBOTTOM: i16 = 16;
 /// `ML_SECRET`: the automap shows it as a wall, and monsters leave it alone.
 pub const ML_SECRET: i16 = 32;
+/// `ML_SOUNDBLOCK`: a noise gets through one of these, not two.
+pub const ML_SOUNDBLOCK: i16 = 64;
 /// `ML_MAPPED`: the player has seen the line, so the automap shows it.
 pub const ML_MAPPED: i16 = 256;
 
@@ -69,6 +71,10 @@ pub struct Sector {
     pub thinglist: Option<ThinkerId>,
     /// Who made the last noise that was heard here.
     pub soundtarget: Option<ThinkerId>,
+    /// `Game::validcount` when a noise last came through, and one more than
+    /// the lines that muffled it on its way.
+    pub validcount: i32,
+    pub soundtraversed: i32,
     /// The thinker that moves it.
     pub specialdata: Option<ThinkerId>,
     /// The lines around it, in the order of their numbers.
@@ -645,7 +651,8 @@ impl BlockMap {
         self.block(x, y)
     }
 
-    /// The number of the block in this column and row, if there is one.
+    /// The number of the block in this column and row, if there is one. It can
+    /// be too high for `links` after `Game::intercepts_overrun`.
     pub fn block(&self, x: i32, y: i32) -> Option<usize> {
         ((0..self.width).contains(&x) && (0..self.height).contains(&y))
             .then_some((y * self.width + x) as usize)

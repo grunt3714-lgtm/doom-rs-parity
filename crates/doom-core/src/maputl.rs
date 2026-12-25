@@ -7,6 +7,7 @@ use crate::{
     level::{
         BlockMap, Level, Line, SlopeType, BOXBOTTOM, BOXLEFT, BOXRIGHT, BOXTOP, MAPBLOCKSHIFT,
     },
+    mobj::Mobj,
     stop::Stop,
     thinker::ThinkerId,
 };
@@ -15,12 +16,13 @@ const MAPBLOCKSIZE: Fixed = 128 * FRACUNIT;
 /// `MAPBTOFRAC`: shift from a distance to a fraction of a block.
 const MAPBTOFRAC: u32 = MAPBLOCKSHIFT - FRACBITS;
 
-/// `MAXINTERCEPTS_ORIGINAL`, and one more, which did no harm. Those after it
-/// wrote over other variables in DOOM.
-const MAXINTERCEPTS: usize = 128 + 1;
+/// The room for lines and things on a trace in DOOM.
+const MAXINTERCEPTS_ORIGINAL: usize = 128;
+/// The room in the reference. What it writes after that is lost memory.
+const MAXINTERCEPTS: usize = MAXINTERCEPTS_ORIGINAL + 61;
 
 /// `divline_t`: a line from a point, as far as its deltas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Divline {
     pub x: Fixed,
     pub y: Fixed,
@@ -33,6 +35,13 @@ pub struct Divline {
 pub struct Intercept {
     pub frac: Fixed,
     pub line: usize,
+}
+
+/// What a trace meets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    Line(usize),
+    Thing(ThinkerId),
 }
 
 /// `opentop`, `openbottom`, `openrange` and `lowfloor`: the hole between the
@@ -200,7 +209,7 @@ impl Game {
         mut f: impl FnMut(&mut Game, ThinkerId) -> Result<bool, Stop>,
     ) -> Result<bool, Stop> {
         let map = &self.level.blockmap;
-        let mut turn = map.block(x, y).and_then(|b| map.links[b]);
+        let mut turn = map.block(x, y).and_then(|b| *map.links.get(b)?);
         while let Some(id) = turn {
             let next = self.thinkers.mobj(id).and_then(|m| m.bnext);
             if !f(self, id)? {
@@ -212,8 +221,9 @@ impl Game {
         Ok(true)
     }
 
-    /// `PIT_AddLineIntercepts`: where `trace` crosses the line.
-    fn line_intercept(&self, trace: &Divline, line: usize) -> Option<Intercept> {
+    /// `PIT_AddLineIntercepts`: where the trace crosses the line.
+    fn line_intercept(&self, line: usize) -> Option<Fixed> {
+        let trace = &self.trace;
         let ld = &self.level.lines[line];
         let (v1, v2) = (self.level.vertexes[ld.v1], self.level.vertexes[ld.v2]);
         let far = 16 * FRACUNIT;
@@ -235,17 +245,55 @@ impl Game {
             dy: ld.dy,
         });
         // Not behind the start.
-        (frac >= 0).then_some(Intercept { frac, line })
+        (frac >= 0).then_some(frac)
     }
 
-    /// `P_PathTraverse` with `PT_ADDLINES`: calls `f` for the lines between
-    /// two points, nearest first, until it says no. Only attacks look for
-    /// things, too.
+    /// `PIT_AddThingIntercepts`: where the trace crosses a thing, which counts
+    /// as the diagonal of its box that lies across the trace.
+    fn thing_intercept(&self, thing: ThinkerId) -> Option<Fixed> {
+        let trace = &self.trace;
+        let Mobj { x, y, radius, .. } = self.thinkers[thing];
+        let (left, right) = (x.wrapping_sub(radius), x.wrapping_add(radius));
+        let (low, high) = (y.wrapping_sub(radius), y.wrapping_add(radius));
+        let (y1, y2) = if trace.dx ^ trace.dy > 0 {
+            (high, low)
+        } else {
+            (low, high)
+        };
+        if trace.point_on_side(left, y1) == trace.point_on_side(right, y2) {
+            return None;
+        }
+        let frac = trace.intercept(&Divline {
+            x: left,
+            y: y1,
+            dx: right.wrapping_sub(left),
+            dy: y2.wrapping_sub(y1),
+        });
+        (frac >= 0).then_some(frac)
+    }
+
+    /// `P_PathTraverse` with `PT_ADDLINES` alone.
     pub(crate) fn traverse_lines(
+        &mut self,
+        start: (Fixed, Fixed),
+        end: (Fixed, Fixed),
+        mut f: impl FnMut(&mut Game, &Intercept) -> Result<bool, Stop>,
+    ) -> Result<bool, Stop> {
+        self.path_traverse(start, end, false, |game, frac, hit| match hit {
+            Hit::Line(line) => f(game, &Intercept { frac, line }),
+            Hit::Thing(_) => Ok(true),
+        })
+    }
+
+    /// `P_PathTraverse`: calls `f` for the lines between two points, and for
+    /// the things if `things`, nearest first, until it says no. `f` also gets
+    /// how far on the way each is.
+    pub(crate) fn path_traverse(
         &mut self,
         (mut x1, mut y1): (Fixed, Fixed),
         (x2, y2): (Fixed, Fixed),
-        mut f: impl FnMut(&mut Game, &Intercept) -> Result<bool, Stop>,
+        things: bool,
+        mut f: impl FnMut(&mut Game, Fixed, Hit) -> Result<bool, Stop>,
     ) -> Result<bool, Stop> {
         self.validcount = self.validcount.wrapping_add(1);
         let (orgx, orgy) = (self.level.blockmap.orgx, self.level.blockmap.orgy);
@@ -256,7 +304,7 @@ impl Game {
         if y1.wrapping_sub(orgy) & (MAPBLOCKSIZE - 1) == 0 {
             y1 = y1.wrapping_add(FRACUNIT);
         }
-        let trace = Divline {
+        self.trace = Divline {
             x: x1,
             y: y1,
             dx: x2.wrapping_sub(x1),
@@ -272,13 +320,25 @@ impl Game {
         let (mapxstep, ystep, mut yintercept) = steps((x1, y1), (x2, y2));
         let (mapystep, xstep, mut xintercept) = steps((y1, x1), (y2, x2));
 
-        let mut intercepts = Vec::new();
+        let mut intercepts: Vec<(Fixed, Hit)> = Vec::new();
         // The original gives up after so many blocks.
         for _ in 0..64 {
             self.each_line_in_block(mapx, mapy, |game, line| {
-                intercepts.extend(game.line_intercept(&trace, line));
+                if let Some(frac) = game.line_intercept(line) {
+                    game.intercepts_overrun(intercepts.len(), frac, true);
+                    intercepts.push((frac, Hit::Line(line)));
+                }
                 true
             });
+            if things {
+                self.each_thing_in_block(mapx, mapy, |game, thing| {
+                    if let Some(frac) = game.thing_intercept(thing) {
+                        game.intercepts_overrun(intercepts.len(), frac, false);
+                        intercepts.push((frac, Hit::Thing(thing)));
+                    }
+                    Ok(true)
+                })?;
+            }
             if (mapx, mapy) == (endx, endy) {
                 break;
             }
@@ -290,20 +350,41 @@ impl Game {
                 mapy += mapystep;
             }
         }
-        // No step or reach of a player crosses so many.
         if intercepts.len() > MAXINTERCEPTS {
-            return Stop::unported("InterceptsOverrun");
+            return Stop::unported("a trace that crosses more than 189 lines and things");
         }
 
         // `P_TraverseIntercepts`. Of those at the same place the first that
         // was found is the first.
-        intercepts.sort_by_key(|i| i.frac);
-        for intercept in intercepts.iter().take_while(|i| i.frac <= FRACUNIT) {
-            if !f(self, intercept)? {
+        intercepts.sort_by_key(|&(frac, _)| frac);
+        for (frac, hit) in intercepts.into_iter().take_while(|&(frac, _)| frac <= FRACUNIT) {
+            if !f(self, frac, hit)? {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// `InterceptsOverrun`: DOOM had room for 128 lines and things on a trace,
+    /// and wrote more of them over other variables, three numbers for each:
+    /// how far it is, whether it is a line, and its address. The reference
+    /// does the same to those that matter. An address differs between
+    /// computers, so the one that goes to `opening.top` is left out here; only
+    /// a two-sided line without a second side would show it.
+    fn intercepts_overrun(&mut self, found: usize, frac: Fixed, is_line: bool) {
+        let map = &mut self.level.blockmap;
+        match found.checked_sub(MAXINTERCEPTS_ORIGINAL + 1) {
+            Some(1) => {
+                self.opening.lowfloor = frac;
+                self.opening.bottom = is_line.into();
+            }
+            Some(2) => self.opening.range = frac,
+            Some(13) => self.bulletslope = is_line.into(),
+            Some(18) => map.width = is_line.into(),
+            Some(19) => (map.orgx, map.orgy) = (frac, is_line.into()),
+            Some(20) => map.height = frac,
+            _ => {}
+        }
     }
 }
 

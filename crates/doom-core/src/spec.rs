@@ -272,6 +272,23 @@ impl Game {
         Ok(())
     }
 
+    /// `P_ShootSpecialLine`: `thing` shot at a line. All but the door are for
+    /// the player only.
+    pub(crate) fn shoot_special_line(&mut self, thing: ThinkerId, line: usize) -> Result<(), Stop> {
+        let special = self.level.lines[line].special;
+        if !self.thinkers[thing].player && special != 46 {
+            return Ok(());
+        }
+        // The switch changes even if nothing happens.
+        match special {
+            24 => _ = self.do_floor(line, FloorKind::Raise)?,
+            46 => _ = self.do_door(line, DoorKind::Open),
+            47 => _ = self.do_plat(line, PlatKind::RaiseToNearestAndChange)?,
+            _ => return Ok(()),
+        }
+        self.change_switch_texture(line, special == 46)
+    }
+
     /// `P_PlayerInSpecialSector`. A special that is not for the player is a
     /// fatal error.
     pub(crate) fn player_in_special_sector(&mut self, sector: usize) -> Result<(), Stop> {

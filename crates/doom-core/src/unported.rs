@@ -1,12 +1,7 @@
-//! Functions that ported code calls and that are not ported yet. Each stops
-//! the game with its name, so that a run which needs one never passes for a
-//! result. Porting a function means taking it out of here.
+//! Functions that ported code calls and that are not ported yet. Porting a
+//! function means taking it out of here.
 
-use crate::{
-    game::Game,
-    stop::Stop,
-    thinker::ThinkerId,
-};
+use crate::{game::Game, thinker::ThinkerId};
 
 /// What a sound comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,9 +20,4 @@ impl Game {
 
     /// `S_StopSound`. Like `start_sound`.
     pub(crate) fn stop_sound(&mut self, _origin: SoundOrigin) {}
-
-    /// `P_FireWeapon` (`p_pspr.c`)
-    pub(crate) fn fire_weapon(&mut self) -> Result<(), Stop> {
-        Stop::unported("P_FireWeapon")
-    }
 }
