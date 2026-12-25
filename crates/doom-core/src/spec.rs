@@ -4,7 +4,8 @@
 
 use crate::{
     fixed::{Fixed, FRACUNIT},
-    game::{Game, CF_GODMODE, PW_IRONFEET, TICRATE},
+    game::{Game, CF_GODMODE, TICRATE},
+    items::PW_IRONFEET,
     sounds::SFX_SWTCHN,
     stop::Stop,
     thinker::Thinker,

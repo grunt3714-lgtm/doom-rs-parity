@@ -26,6 +26,18 @@ pub const NUMAMMO: usize = 4;
 /// For the fist and the chainsaw.
 pub const AM_NOAMMO: i32 = 5;
 
+// Power-ups (`powertype_t`).
+pub const PW_INVULNERABILITY: usize = 0;
+pub const PW_STRENGTH: usize = 1;
+pub const PW_INVISIBILITY: usize = 2;
+pub const PW_IRONFEET: usize = 3;
+pub const PW_ALLMAP: usize = 4;
+pub const PW_INFRARED: usize = 5;
+pub const NUMPOWERS: usize = 6;
+
+/// The pictures in front of the player: the weapon, then its flash.
+pub const NUMPSPRITES: usize = 2;
+
 /// `weaponinfo_t`: the ammunition and the first state of each animation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeaponInfo {

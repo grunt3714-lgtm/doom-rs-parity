@@ -224,3 +224,33 @@ fn dump(game: &Game, out: &mut String) -> fmt::Result {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        game::tests::{room, PLAYER},
+        wad::tests::build,
+    };
+
+    #[test]
+    fn a_thing_without_a_picture_ends_the_game_when_it_is_drawn() {
+        let maps = [0; 34 * 256];
+        let lumps: [(&[u8], &[u8]); 3] =
+            [(b"COLORMAP", &maps), (b"S_START", b""), (b"S_END", b"")];
+        let wad = Wad::new(build(b"IWAD", &lumps)).unwrap();
+        let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false).unwrap();
+        let mut game = room(0, &[PLAYER]);
+        let mut demo = vec![109, 2, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0];
+        demo.extend([0; 4 * 9]);
+        game.play_demo(demo).unwrap();
+
+        // The first tic is not drawn. The second is, and nothing has a picture
+        // here, not even the weapon. Its line is not written.
+        let mut out = String::new();
+        let stop = run_tics(&mut game, &mut renderer, 5, &[], &mut out).unwrap_err();
+        assert!(matches!(&stop, Stop::Fatal(why) if why.contains("invalid sprite frame")));
+        assert_eq!(game.ending(stop), Stop::Quit);
+        assert_eq!((game.leveltime, out.as_str()), (2, ""));
+    }
+}

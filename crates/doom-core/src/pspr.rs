@@ -3,9 +3,9 @@
 
 use crate::{
     fixed::{self, Fixed, FRACBITS, FRACUNIT},
-    game::{Game, PlayerState, BT_ATTACK},
+    game::{Game, PlayerState, Psprite, BT_ATTACK},
     info::*,
-    items::{WP_BFG, WP_CHAINSAW, WP_MISSILE, WP_NOCHANGE},
+    items::{NUMPSPRITES, WP_BFG, WP_CHAINSAW, WP_MISSILE, WP_NOCHANGE},
     sounds::{SFX_SAWIDL, SFX_SAWUP},
     stop::Stop,
     tables::{finecosine, FINEANGLES, FINEMASK, FINESINE},
@@ -15,22 +15,11 @@ use crate::{
 /// Places in `Player::psprites`: the weapon and the flash of its muzzle.
 pub const PS_WEAPON: usize = 0;
 pub const PS_FLASH: usize = 1;
-pub const NUMPSPRITES: usize = 2;
 
 const LOWERSPEED: Fixed = 6 * FRACUNIT;
 const RAISESPEED: Fixed = 6 * FRACUNIT;
 const WEAPONBOTTOM: Fixed = 128 * FRACUNIT;
 const WEAPONTOP: Fixed = 32 * FRACUNIT;
-
-/// `pspdef_t`: a picture that is drawn over the view.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Psprite {
-    /// An `S_` number. `None` is not shown.
-    pub state: Option<i32>,
-    pub tics: i32,
-    pub sx: Fixed,
-    pub sy: Fixed,
-}
 
 impl Game {
     /// `P_SetPsprite`

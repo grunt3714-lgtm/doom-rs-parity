@@ -48,7 +48,7 @@ pub struct SpriteFrame {
 }
 
 /// All sprites.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Sprites {
     /// `firstspritelump`
     pub first_lump: usize,

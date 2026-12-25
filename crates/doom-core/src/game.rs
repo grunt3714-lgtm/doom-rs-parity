@@ -7,9 +7,8 @@ use crate::{
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
-    items::{AM_CLIP, NUMAMMO, NUMWEAPONS, WP_FIST, WP_PISTOL},
+    items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
-    pspr::{Psprite, NUMPSPRITES},
     random::Random,
     spec::{Button, MAXBUTTONS},
     stop::Stop,
@@ -100,15 +99,6 @@ pub const CF_NOCLIP: i32 = 1;
 pub const CF_GODMODE: i32 = 2;
 pub const CF_NOMOMENTUM: i32 = 4;
 
-// Places in `Player::powers`.
-pub const PW_INVULNERABILITY: usize = 0;
-pub const PW_STRENGTH: usize = 1;
-pub const PW_INVISIBILITY: usize = 2;
-pub const PW_IRONFEET: usize = 3;
-pub const PW_ALLMAP: usize = 4;
-pub const PW_INFRARED: usize = 5;
-pub const NUMPOWERS: usize = 6;
-
 /// Three key cards and three skull keys.
 pub const NUMCARDS: usize = 6;
 
@@ -120,6 +110,16 @@ pub enum PlayerState {
     /// Starts anew with the next level.
     #[default]
     Reborn,
+}
+
+/// `pspdef_t`: a picture in front of the player, the weapon or its flash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Psprite {
+    /// An `S_` number; `None` is not active.
+    pub state: Option<i32>,
+    pub tics: i32,
+    pub sx: Fixed,
+    pub sy: Fixed,
 }
 
 /// `player_t`, as far as it is needed yet.
@@ -139,7 +139,7 @@ pub struct Player {
     pub health: i32,
     pub armorpoints: i32,
     pub armortype: i32,
-    /// Tics that are left, for most of them.
+    /// Tics left of each power-up (`PW_` numbers), for most of them.
     pub powers: [i32; NUMPOWERS],
     pub cards: [bool; NUMCARDS],
     pub readyweapon: usize,
@@ -162,6 +162,7 @@ pub struct Player {
     pub attacker: Option<ThinkerId>,
     pub extralight: i32,
     pub fixedcolormap: i32,
+    /// The weapon and its flash.
     pub psprites: [Psprite; NUMPSPRITES],
 }
 
