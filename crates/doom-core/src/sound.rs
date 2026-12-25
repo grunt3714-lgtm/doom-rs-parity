@@ -24,8 +24,8 @@ pub enum SoundOrigin {
     Nowhere,
 }
 
-/// `snd_SfxVolume`, as long as nobody can change it.
-const SFX_VOLUME: i32 = 64;
+/// `snd_SfxVolume`, before somebody changes it.
+pub const SFX_VOLUME: i32 = 8 * 8;
 
 /// Nothing is heard from farther away.
 const S_CLIPPING_DIST: Fixed = 1200 * FRACUNIT;
@@ -36,6 +36,10 @@ const S_ATTENUATOR: i32 = (S_CLIPPING_DIST - S_CLOSE_DIST) >> FRACBITS;
 impl Game {
     /// `S_StartSound`
     pub(crate) fn start_sound(&mut self, origin: SoundOrigin, sfx: i32) {
+        let info = &self.defs.sfx[sfx as usize];
+        if info.link.is_some() && self.sfx_volume + info.volume < 1 {
+            return;
+        }
         if self.is_audible(origin) && sfx != SFX_ITEMUP && sfx != SFX_TINK {
             // The chainsaw's sounds use fewer bits of it.
             self.random.m_random();
@@ -66,17 +70,16 @@ impl Game {
         let listener = &self.thinkers[self.player_mo()];
         let distance = approx_distance(listener.x.wrapping_sub(x), listener.y.wrapping_sub(y));
         // The last level of an episode is heard everywhere.
-        self.map == 8 || volume_at(distance) > 0
-    }
-}
-
-fn volume_at(distance: Fixed) -> i32 {
-    if distance > S_CLIPPING_DIST {
-        0
-    } else if distance < S_CLOSE_DIST {
-        SFX_VOLUME
-    } else {
-        SFX_VOLUME * ((S_CLIPPING_DIST - distance) >> FRACBITS) / S_ATTENUATOR
+        let everywhere = self.map == 8;
+        if distance < S_CLOSE_DIST {
+            return self.sfx_volume > 0;
+        }
+        if !everywhere && distance > S_CLIPPING_DIST {
+            return false;
+        }
+        let near = (S_CLIPPING_DIST - distance.min(S_CLIPPING_DIST)) >> FRACBITS;
+        let least = if everywhere { 15 } else { 0 };
+        least + (self.sfx_volume - least) * near / S_ATTENUATOR > 0
     }
 }
 
@@ -86,7 +89,7 @@ mod tests {
     use crate::{
         game::tests::{room, PLAYER},
         random::Random,
-        sounds::SFX_OOF,
+        sounds::{SFX_CHGUN, SFX_OOF},
     };
 
     #[test]
@@ -94,7 +97,8 @@ mod tests {
         let mut g = room(0, &[PLAYER]);
         g.init_new(2, 1, 1).unwrap();
         // How many numbers a sound took.
-        let mut taken = |x: Fixed, map: i32, origin, sfx| {
+        let mut taken = |volume: i32, x: Fixed, map: i32, origin, sfx| {
+            g.sfx_volume = volume;
             g.level.sectors[0].soundorg = (x * FRACUNIT, 64 * FRACUNIT);
             g.map = map;
             g.random = Random::default();
@@ -104,15 +108,24 @@ mod tests {
             (0..3).position(|_| fresh.m_random() == next).unwrap()
         };
         let sector = SoundOrigin::Sector(0);
-        assert_eq!(taken(64, 1, sector, SFX_OOF), 1);
-        assert_eq!(taken(64 + 1184, 1, sector, SFX_OOF), 1);
+        assert_eq!(taken(64, 64, 1, sector, SFX_OOF), 1);
+        assert_eq!(taken(64, 64 + 1184, 1, sector, SFX_OOF), 1);
         // Volume 0 comes before the clipping distance.
-        assert_eq!(taken(64 + 1185, 1, sector, SFX_OOF), 0);
-        assert_eq!(taken(64 + 9000, 1, sector, SFX_OOF), 0);
-        assert_eq!(taken(64 + 9000, 8, sector, SFX_OOF), 1);
-        assert_eq!(taken(64, 1, SoundOrigin::Nowhere, SFX_OOF), 1);
-        assert_eq!(taken(64, 1, SoundOrigin::Nowhere, SFX_ITEMUP), 0);
+        assert_eq!(taken(64, 64 + 1185, 1, sector, SFX_OOF), 0);
+        assert_eq!(taken(64, 64 + 9000, 1, sector, SFX_OOF), 0);
+        assert_eq!(taken(64, 64 + 9000, 8, sector, SFX_OOF), 1);
+        assert_eq!(taken(64, 64, 1, SoundOrigin::Nowhere, SFX_OOF), 1);
+        assert_eq!(taken(64, 64, 1, SoundOrigin::Nowhere, SFX_ITEMUP), 0);
         // The switch counts as being at (0, 0), wherever it is.
-        assert_eq!(taken(64 + 9000, 1, SoundOrigin::Button(15), SFX_OOF), 1);
+        assert_eq!(taken(64, 64 + 9000, 1, SoundOrigin::Button(15), SFX_OOF), 1);
+        // Without volume, only what does not come from a place, and what is far
+        // away on the last level.
+        assert_eq!(taken(0, 64, 1, sector, SFX_OOF), 0);
+        assert_eq!(taken(0, 64, 8, sector, SFX_OOF), 0);
+        assert_eq!(taken(0, 64 + 9000, 8, sector, SFX_OOF), 1);
+        assert_eq!(taken(0, 64, 1, SoundOrigin::Nowhere, SFX_OOF), 1);
+        // The chaingun borrows the sound of the pistol, and gives up earlier.
+        assert_eq!(taken(0, 64, 1, SoundOrigin::Nowhere, SFX_CHGUN), 0);
+        assert_eq!(taken(8, 64, 1, SoundOrigin::Nowhere, SFX_CHGUN), 1);
     }
 }
