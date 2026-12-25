@@ -106,7 +106,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "sim" => frames::run(frames::Output::State, case, load),
         "video" => frames::run(frames::Output::Picture, case, load),
         "audio" => frames::run(frames::Output::Sound, case, load),
-        "full" => Err(Failure::NotImplemented("full")),
+        "full" => frames::run(frames::Output::Both, case, load),
         other => Err(Failure::Bad(format!("unknown mode {other}"))),
     }
 }

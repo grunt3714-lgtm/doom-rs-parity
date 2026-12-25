@@ -3,6 +3,7 @@
 //! `r_things.c`).
 
 use super::{
+    beyond::AFTER_FINETANGENT,
     draw::{Paint, WallColumn},
     Renderer, Room, LIGHTSCALESHIFT, MAXLIGHTSCALE,
 };
@@ -82,6 +83,27 @@ pub(super) struct Edges {
     highstep: Fixed,
     low: Fixed,
     lowstep: Fixed,
+}
+
+/// How much the scale of a wall changes from one column to the next. The
+/// original does not compute it for a wall of one column and takes what the
+/// last wall left. That moves only `Edges`, after the column is drawn, but a
+/// later wall may use those.
+#[derive(Debug, Clone)]
+pub(super) struct ScaleSteps {
+    /// `rw_scalestep`
+    current: Fixed,
+    /// `scalestep` in each place of `drawsegs`, from this or an older frame.
+    drawsegs: [Fixed; MAXDRAWSEGS],
+}
+
+impl ScaleSteps {
+    pub fn new() -> ScaleSteps {
+        ScaleSteps {
+            current: 0,
+            drawsegs: [0; MAXDRAWSEGS],
+        }
+    }
 }
 
 /// A part of a wall while its columns are drawn (`rw_x` and so on).
@@ -220,14 +242,15 @@ impl Renderer {
             self.scale_from_global_angle(angle, normal, distance)
         };
         let scale1 = scale_at(start);
-        // For a single column the original leaves the old step, but never
-        // takes it.
-        let (scale2, scalestep) = if stop > start {
+        let scale2 = if stop > start {
             let scale2 = scale_at(stop);
-            (scale2, (scale2 - scale1) / (stop - start))
+            self.steps.current = (scale2 - scale1) / (stop - start);
+            self.steps.drawsegs[self.drawsegs.len()] = self.steps.current;
+            scale2
         } else {
-            (scale1, 0)
+            scale1
         };
+        let scalestep = self.steps.current;
 
         let mut w = Wall {
             x: start,
@@ -243,7 +266,7 @@ impl Renderer {
             x2: stop,
             scale1,
             scale2,
-            scalestep,
+            scalestep: self.steps.drawsegs[self.drawsegs.len()],
             silhouette: 0,
             bsilheight: 0,
             tsilheight: 0,
@@ -547,6 +570,7 @@ impl Renderer {
         let Some(columns) = ds.maskedtexturecol else {
             return Ok(());
         };
+        self.steps.current = ds.scalestep;
         let seg = &game.level.segs[ds.seg];
         let side = &game.level.sides[seg.sidedef];
         let Some(back) = seg.backsector else {
@@ -625,11 +649,12 @@ impl Renderer {
     }
 }
 
-/// `finetangent`. At the edge of a wall seen from very close the direction can
-/// be just outside the table. The original then reads what the compiler put
-/// next to it; here that is 0, like other memory nobody wrote.
+/// `finetangent`, and what the original reads past its end.
 fn tangent(angle: usize) -> Fixed {
-    FINETANGENT.get(angle).copied().unwrap_or(0)
+    match FINETANGENT.get(angle) {
+        Some(&tangent) => tangent,
+        None => AFTER_FINETANGENT[angle - FINETANGENT.len()] as Fixed,
+    }
 }
 
 impl Wall {
@@ -639,5 +664,20 @@ impl Wall {
             || self.toptexture != 0
             || self.bottomtexture != 0
             || self.maskedtexturecol.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tangents_go_on_behind_the_table() {
+        assert_eq!(tangent(4095), 170_910_304);
+        // The text of a message, "Disconnected from server".
+        let text: Vec<u8> = (4096..4100).flat_map(|n| tangent(n).to_le_bytes()).collect();
+        assert_eq!(text, b"Disconnected fro");
+        // Every fine angle has a number.
+        assert_eq!(FINETANGENT.len() + AFTER_FINETANGENT.len(), 1 << (32 - ANGLETOFINESHIFT));
     }
 }

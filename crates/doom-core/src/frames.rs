@@ -1,7 +1,7 @@
 //! The frame loop (`D_RunFrame` in `d_main.c`) and the modes that play a game:
 //! `sim`, the state after every tic, `video`, every frame that the player sees,
-//! and `audio`, the samples of each (`I_StartFrame` and `I_FinishUpdate` in
-//! `ref/headless/main.c`).
+//! `audio`, the samples of each, and `full`, both (`I_StartFrame` and
+//! `I_FinishUpdate` in `ref/headless/main.c`).
 
 use crate::{
     case::Case,
@@ -24,6 +24,8 @@ pub enum Output {
     State,
     Picture,
     Sound,
+    /// The picture, then the sound of each frame.
+    Both,
 }
 
 pub fn run(output: Output, case: &Case, load: LoadWad) -> Result<String, Failure> {
@@ -46,7 +48,7 @@ pub fn run(output: Output, case: &Case, load: LoadWad) -> Result<String, Failure
 fn play(wad: Wad, output: Output, script: Script, out: &mut String) -> Result<(), Stop> {
     let mut display = Display::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
-    if output == Output::Sound {
+    if matches!(output, Output::Sound | Output::Both) {
         game.play_music()?;
     }
     script.start(&mut game)?;
@@ -106,17 +108,14 @@ fn run_frames(
         frame += 1;
         game.clock += 1;
         game.sound.mix(&mut pcm);
-        let _ = match output {
-            Output::State => Ok(()),
-            Output::Picture => {
-                let hash = fnv::fnv(fnv::fnv(fnv::INIT, &display.screen), &display.palette);
-                writeln!(out, "F {frame} {hash:016x}")
-            }
-            Output::Sound => {
-                let hash = pcm.iter().fold(fnv::INIT, |h, s| fnv::fnv(h, &s.to_le_bytes()));
-                writeln!(out, "A {frame} {hash:016x}")
-            }
-        };
+        if matches!(output, Output::Picture | Output::Both) {
+            let hash = fnv::fnv(fnv::fnv(fnv::INIT, &display.screen), &display.palette);
+            let _ = writeln!(out, "F {frame} {hash:016x}");
+        }
+        if matches!(output, Output::Sound | Output::Both) {
+            let hash = pcm.iter().fold(fnv::INIT, |h, s| fnv::fnv(h, &s.to_le_bytes()));
+            let _ = writeln!(out, "A {frame} {hash:016x}");
+        }
     }
     Ok(())
 }

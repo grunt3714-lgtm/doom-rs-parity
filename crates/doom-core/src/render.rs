@@ -6,6 +6,7 @@
 //! Errors are the original's fatal errors. What it keeps in global variables
 //! from one wall or frame to the next, and may use again, is in `Renderer`.
 
+mod beyond;
 mod draw;
 mod planes;
 mod segs;
@@ -260,6 +261,7 @@ pub struct Renderer {
     floorclip: [i16; WIDTH],
     ceilingclip: [i16; WIDTH],
     edges: segs::Edges,
+    steps: segs::ScaleSteps,
     sprites: Sprites,
     /// `vissprites`: the things that may be visible in this frame.
     vissprites: Vec<things::VisSprite>,
@@ -291,6 +293,7 @@ impl Renderer {
             floorclip: [0; WIDTH],
             ceilingclip: [0; WIDTH],
             edges: segs::Edges::default(),
+            steps: segs::ScaleSteps::new(),
             sprites: Sprites::new(wad, &SPRITE_NAMES)?,
             vissprites: Vec::new(),
             sectors_seen: Vec::new(),
