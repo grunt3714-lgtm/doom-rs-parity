@@ -243,7 +243,8 @@ impl Font {
                 continue;
             }
             line.stale -= 1;
-            if view.x == 0 {
+            // On the automap there is no border.
+            if view.x == 0 || game.automap.active {
                 continue;
             }
             for y in top..top + height {

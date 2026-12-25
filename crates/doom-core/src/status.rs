@@ -1,6 +1,6 @@
 //! The status bar (`st_stuff.c`, `st_lib.c`), for one player: what the face
 //! does in each tic, the numbers and keys, and the colour flashes of the whole
-//! screen. The cheats are not ported yet.
+//! screen.
 
 use crate::{
     fixed::Fixed,
@@ -252,6 +252,11 @@ fn palette_for(player: &Player) -> usize {
 }
 
 impl Status {
+    /// Everything is drawn anew.
+    pub(crate) fn redraw(&mut self) {
+        self.first = true;
+    }
+
     /// The palette to set, if the bar wants another one than before.
     pub(crate) fn new_palette(&mut self, player: &Player) -> Option<usize> {
         let palette = palette_for(player);

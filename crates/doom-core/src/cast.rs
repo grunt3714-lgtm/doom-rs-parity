@@ -1,5 +1,5 @@
 //! The cast of monsters after the last level of DOOM II (`F_StartCast` and
-//! what follows it in `f_finale.c`). Its music is not played yet.
+//! what follows it in `f_finale.c`).
 
 use crate::{
     game::{Game, GameState},
@@ -87,6 +87,7 @@ impl Game {
         self.finale_stage = FinaleStage::Cast;
         self.cast = Cast::default();
         self.set_cast_state(self.cast_info().seestate);
+        self.change_music(MUS_EVIL, true);
     }
 
     /// Who is shown.

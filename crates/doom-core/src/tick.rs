@@ -151,7 +151,7 @@ impl Game {
             match self.action {
                 GameAction::Nothing => break,
                 GameAction::LoadLevel => self.load_level()?,
-                GameAction::Completed => self.do_completed(),
+                GameAction::Completed => self.do_completed()?,
                 GameAction::Victory => self.start_finale(),
                 GameAction::WorldDone => self.do_world_done()?,
                 GameAction::PlayDemo => self.do_play_demo()?,
@@ -181,7 +181,14 @@ impl Game {
         let buttons = self.player.cmd.buttons;
         if buttons & BT_SPECIAL != 0 {
             match buttons & BT_SPECIALMASK {
-                BTS_PAUSE => self.paused = !self.paused,
+                BTS_PAUSE => {
+                    self.paused = !self.paused;
+                    if self.paused {
+                        self.sound.pause();
+                    } else {
+                        self.sound.resume();
+                    }
+                }
                 BTS_SAVEGAME => {
                     if self.save_description.is_empty() {
                         self.save_description = "NET GAME".into();
@@ -197,6 +204,7 @@ impl Game {
             GameState::Level => {
                 self.level_ticker()?;
                 self.status_ticker();
+                self.automap_ticker();
                 self.message_ticker();
             }
             GameState::Intermission => self.intermission_ticker(),

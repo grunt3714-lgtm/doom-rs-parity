@@ -279,12 +279,11 @@ impl Game {
                 self.messages.show_again();
                 return Ok(());
             }
-            // Every cheat starts with it.
-            if pressed == Some(b'i'.into()) {
-                return Stop::unported("ST_Responder");
+            if let Some(key) = pressed {
+                self.cheat_responder(key)?;
             }
-            if pressed == Some(keys::TAB) {
-                return Stop::unported("AM_Start");
+            if self.automap_responder(event)? {
+                return Ok(());
             }
         }
         if pressed.is_some() && self.finale_responder() {

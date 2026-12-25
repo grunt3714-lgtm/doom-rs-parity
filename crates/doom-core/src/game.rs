@@ -4,8 +4,10 @@
 
 use crate::{
     anims::PicAnims,
+    automap::Automap,
     cast::Cast,
     ceilings::MAXCEILINGS,
+    cheats::CheatKeys,
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
@@ -20,7 +22,7 @@ use crate::{
     messages::Messages,
     random::Random,
     savegame::{Save, SAVEFILES},
-    sound::SFX_VOLUME,
+    sound::{Sound, START_VOLUME},
     spec::{Button, MAXBUTTONS},
     status::Status,
     stop::Stop,
@@ -268,6 +270,8 @@ pub struct Game {
     pub early_size: Option<(i32, bool)>,
     pub input: Input,
     pub menu: Menu,
+    pub typed: CheatKeys,
+    pub automap: Automap,
     /// Somebody plays, so the game can be saved and ended.
     pub usergame: bool,
     /// `viewactive`: a level is played, and its view is on the screen.
@@ -280,6 +284,7 @@ pub struct Game {
     pub turbodetected: bool,
 
     pub random: Random,
+    pub sound: Sound,
     pub skill: i32,
     pub episode: i32,
     pub map: i32,
@@ -383,6 +388,8 @@ impl Game {
             early_size: None,
             input: Input::default(),
             menu: Menu::default(),
+            typed: CheatKeys::default(),
+            automap: Automap::default(),
             usergame: false,
             view_active: false,
             clock: 0,
@@ -390,6 +397,7 @@ impl Game {
             paused: false,
             turbodetected: false,
             random: Random::default(),
+            sound: Sound::default(),
             skill: SK_BABY,
             episode: 0,
             map: 0,
@@ -432,13 +440,16 @@ impl Game {
             status: Status::default(),
             messages: Messages::default(),
             force_wipe: false,
-            sfx_volume: SFX_VOLUME,
+            sfx_volume: START_VOLUME,
         })
     }
 
     /// `G_InitNew`
     pub fn init_new(&mut self, skill: i32, episode: i32, map: i32) -> Result<(), Stop> {
-        self.paused = false;
+        if self.paused {
+            self.paused = false;
+            self.sound.resume();
+        }
         let skill = skill.min(SK_NIGHTMARE);
         let episode = match self.mode {
             GameMode::Shareware => 1,
@@ -457,6 +468,7 @@ impl Game {
         self.player.state = PlayerState::Reborn;
         self.usergame = true;
         self.demo = None;
+        self.automap.active = false;
         self.view_active = true;
         self.episode = episode;
         self.map = map;
@@ -530,6 +542,7 @@ impl Game {
         self.player.secretcount = 0;
         self.player.viewz = 1;
         self.leveltime = 0;
+        self.start_level_sound();
         self.thinkers = Thinkers::default();
 
         let name = match self.mode {

@@ -1,42 +1,22 @@
-//! Mode `sim`: the state of the game after every tic (`dump_state` and
-//! `I_StartFrame` in `ref/headless/main.c`).
+//! What a case does to the game, and the state that mode `sim` compares after
+//! every tic (`I_StartFrame`, `do_act` and `dump_state` in
+//! `ref/headless/main.c`).
 
 use crate::{
     case::Case,
-    finale,
     fixed::{self, FRACUNIT},
     fnv,
     game::{Game, GameAction, GameState},
     info::{MF_SHOOTABLE, NUMMOBJTYPES},
     input::{Event, Input},
     mobj::ONFLOORZ,
-    display::Display,
     stop::Stop,
     tables::{finecosine, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::Thinker,
     tick::DemoSource,
-    view::SCREENBLOCKS,
-    wad::Wad,
-    Failure, LoadWad,
+    Failure,
 };
 use std::fmt::{self, Write};
-
-pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
-    let iwad = case
-        .first("iwad")
-        .ok_or_else(|| Failure::Bad("the case names no iwad".into()))?;
-    let wad = load(iwad).and_then(Wad::new).map_err(Failure::Bad)?;
-    let script = Script::parse(case)?;
-    let mut out = String::new();
-    let end = match play(wad, script, &mut out) {
-        Ok(()) => "END ok\n",
-        Err(Stop::Quit) => "END quit\n",
-        Err(Stop::Fatal(_)) => "END error\n",
-        Err(Stop::Unported(what)) => return Err(Failure::Unported(what)),
-    };
-    out.push_str(end);
-    Ok(out)
-}
 
 /// The directives of a case, as far as they are ported.
 pub(crate) struct Script {
@@ -130,53 +110,6 @@ fn hex(text: &str) -> Option<Vec<u8>> {
     text.as_bytes().chunks_exact(2).map(digits).collect()
 }
 
-fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
-    let mut display = Display::new(&wad, SCREENBLOCKS, false)?;
-    let mut game = Game::new(wad)?;
-    script.start(&mut game)?;
-    // The end pictures that are not ported change nothing in the output, unless
-    // there are keys or a mouse: the time of their melt counts for the menu.
-    let demo_only = script.events.is_empty();
-    let show = |game: &mut Game| {
-        let end = game.gamestate == GameState::Finale && finale::unported(game).is_some();
-        if demo_only && end {
-            return Ok(());
-        }
-        display.show(game)
-    };
-    run_tics(&mut game, show, script.tics, &script.acts, out)
-        .map_err(|stop| game.ending(stop))
-}
-
-/// Every tic is drawn with `show`, though nobody sees it: drawing marks the
-/// lines that the player has seen, and their flags are in the output. The time
-/// that a melt takes counts for the menu.
-fn run_tics(
-    game: &mut Game,
-    mut show: impl FnMut(&mut Game) -> Result<(), Stop>,
-    tics: i32,
-    acts: &[(i32, Act)],
-    out: &mut String,
-) -> Result<(), Stop> {
-    // `D_DoomLoop` runs one tic before the first frame, so the first line is
-    // the state after two. The first is not drawn.
-    game.ticker()?;
-    let mut n = 0;
-    loop {
-        if n > 0 {
-            let (prndindex, hash) = (game.random.prndindex(), state_hash(game));
-            let _ = writeln!(out, "T {n} {prndindex} {hash:016x}");
-        }
-        if n == tics {
-            return Ok(());
-        }
-        n += 1;
-        game.act_at(n, acts)?;
-        game.ticker()?;
-        show(game)?;
-    }
-}
-
 impl Game {
     /// What the script does before a tic.
     pub(crate) fn act_at(&mut self, tic: i32, acts: &[(i32, Act)]) -> Result<(), Stop> {
@@ -238,7 +171,7 @@ impl Game {
 }
 
 /// `dump_state`: the hash of everything that the game goes on from.
-fn state_hash(game: &Game) -> u64 {
+pub(crate) fn state_hash(game: &Game) -> u64 {
     let mut text = String::new();
     // Writing to a string does not fail.
     let _ = dump(game, &mut text);
@@ -306,42 +239,4 @@ fn dump(game: &Game, out: &mut String) -> fmt::Result {
         writeln!(out, "L {} {}", l.flags, l.special)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        game::tests::{room, PLAYER},
-        render::Renderer,
-        video::{HEIGHT, WIDTH},
-        wad::tests::build,
-    };
-
-    #[test]
-    fn a_thing_without_a_picture_ends_the_game_when_it_is_drawn() {
-        let maps = [0; 34 * 256];
-        let lumps: [(&[u8], &[u8]); 3] =
-            [(b"COLORMAP", &maps), (b"S_START", b""), (b"S_END", b"")];
-        let wad = Wad::new(build(b"IWAD", &lumps)).unwrap();
-        let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false).unwrap();
-        let mut game = room(0, &[PLAYER]);
-        let mut demo = vec![109, 2, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0];
-        demo.extend([0; 4 * 9]);
-        game.play_demo(demo).unwrap();
-
-        // The first tic is not drawn. The second is, and nothing has a picture
-        // here, not even the weapon. Its line is not written.
-        let mut out = String::new();
-        let stop = {
-            let mut screen = vec![0; WIDTH * HEIGHT];
-            let view = |game: &mut Game| {
-                renderer.render_player_view(game, &mut screen).map_err(Stop::from)
-            };
-            run_tics(&mut game, view, 5, &[], &mut out).unwrap_err()
-        };
-        assert!(matches!(&stop, Stop::Fatal(why) if why.contains("invalid sprite frame")));
-        assert_eq!(game.ending(stop), Stop::Quit);
-        assert_eq!((game.leveltime, out.as_str()), (2, ""));
-    }
 }

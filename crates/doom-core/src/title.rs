@@ -4,6 +4,7 @@
 
 use crate::{
     game::{Game, GameAction, GameMode, GameState, PlayerState, TICRATE},
+    sounds::{MUS_DM2TTL, MUS_INTRO},
     stop::Stop,
     video::{self, Patch},
 };
@@ -43,21 +44,25 @@ fn find<'a>(args: &'a [&'a str], name: &str, count: usize) -> Option<&'a [&'a st
     Some(&args[at + 1..])
 }
 
-/// `atoi`: the number that a word starts with, or 0.
+/// `atoi`: the number that a word starts with, or 0. It is read as a `long`,
+/// and its lower half counts.
 fn atoi(word: &str) -> i32 {
     let digits = word.strip_prefix(['+', '-']).unwrap_or(word);
-    let end = digits.bytes().take_while(u8::is_ascii_digit).count();
-    let number = digits[..end].parse().unwrap_or(0);
-    if word.starts_with('-') { -number } else { number }
+    let sign = if word.starts_with('-') { -1 } else { 1 };
+    let digits = digits.bytes().take_while(u8::is_ascii_digit).map(|d| i64::from(d - b'0'));
+    digits.fold(0_i64, |n, digit| n.saturating_mul(10).saturating_add(sign * digit)) as i32
 }
 
 impl Game {
     /// The end of `D_DoomMain`: what the command line asks for, or the title.
     pub(crate) fn start(&mut self, args: &[&str]) -> Result<(), Stop> {
         let commercial = self.mode == GameMode::Commercial;
-        // Every argument is ported, or the run stops. Other words do nothing.
+        // Every argument is ported, or the run stops. Other words do nothing,
+        // and neither do numbers like -1: no argument has such a name.
         let is_ported = |arg: &str| ARGUMENTS.iter().any(|a| a.eq_ignore_ascii_case(arg));
-        if let Some(arg) = args.iter().find(|a| a.starts_with('-') && !is_ported(a)) {
+        let is_argument =
+            |arg: &str| arg.starts_with('-') && !arg[1..].starts_with(|c: char| c.is_ascii_digit());
+        if let Some(arg) = args.iter().find(|a| is_argument(a) && !is_ported(a)) {
             return Stop::unported(&format!("the argument {arg}"));
         }
         // `myargv[p + 1][0] - zero`
@@ -126,11 +131,17 @@ impl Game {
         let retail = self.mode == GameMode::Retail;
         self.title.part = (self.title.part + 1) % if retail { 7 } else { 6 };
         match self.title.part {
-            0 => self.show_page("TITLEPIC", if commercial { TICRATE * 11 } else { 170 }),
+            0 => {
+                self.show_page("TITLEPIC", if commercial { TICRATE * 11 } else { 170 });
+                self.change_music(if commercial { MUS_DM2TTL } else { MUS_INTRO }, false);
+            }
             1 => self.defer_demo("demo1"),
             2 => self.show_page("CREDIT", 200),
             3 => self.defer_demo("demo2"),
-            4 if commercial => self.show_page("TITLEPIC", TICRATE * 11),
+            4 if commercial => {
+                self.show_page("TITLEPIC", TICRATE * 11);
+                self.change_music(MUS_DM2TTL, false);
+            }
             4 => self.show_page(if retail { "CREDIT" } else { "HELP2" }, 200),
             5 => self.defer_demo("demo3"),
             _ => self.defer_demo("demo4"),
@@ -188,6 +199,26 @@ mod tests {
         g.start(&["-WARP", "1x", "-skill", "-skill", "5", "end"]).unwrap();
         assert_eq!((g.skill, g.episode, g.map), (b'-' as i32 - b'1' as i32, 1, 1));
         assert!(!g.nomonsters && !g.fast);
+        // A value can look like an argument, and an argument can be a value.
+        g.start(&["-warp", "1", "-1"]).unwrap();
+        // `G_InitNew` makes 1 of a map below 1.
+        assert_eq!((g.episode, g.map), (1, 1));
+    }
+
+    #[test]
+    fn the_warp_of_doom2_is_one_number() {
+        let mut g = room(0, &[PLAYER]);
+        g.mode = GameMode::Commercial;
+        // The room is no level of DOOM II, so the start ends there.
+        for (args, fast, map) in [
+            (["-warp", "7x", "1"], false, "MAP07"),
+            (["-warp", "3", "-1"], false, "MAP03"),
+            (["-warp", "-fast", "7"], true, "MAP01"),
+        ] {
+            let end = g.start(&args);
+            assert!(matches!(&end, Err(Stop::Fatal(text)) if text.contains(map)), "{end:?}");
+            assert_eq!(g.fast, fast);
+        }
     }
 
     #[test]
@@ -197,5 +228,7 @@ mod tests {
         g.ticker().unwrap();
         assert_eq!(g.gamestate, GameState::DemoScreen);
         assert_eq!(["12", "7x", "-3", "+5", "x"].map(atoi), [12, 7, -3, 5, 0]);
+        let large = ["99999999999", "99999999999999999999", "-99999999999999999999"];
+        assert_eq!(large.map(atoi), [1215752191, -1, 0]);
     }
 }
