@@ -87,6 +87,12 @@ impl Game {
         self.set_psprite(PS_WEAPON, self.defs.weaponinfo[weapon].upstate)
     }
 
+    /// `P_DropWeapon`: the player died, so the weapon goes down.
+    pub(crate) fn drop_weapon(&mut self) -> Result<(), Stop> {
+        let down = self.defs.weaponinfo[self.player.readyweapon].downstate;
+        self.set_psprite(PS_WEAPON, down)
+    }
+
     /// `A_WeaponReady`: the weapon can be fired or changed.
     fn weapon_ready(&mut self, position: usize) -> Result<(), Stop> {
         let mo = self.player_mo();

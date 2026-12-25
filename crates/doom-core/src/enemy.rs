@@ -1,17 +1,21 @@
-//! Monsters (`p_enemy.c`): so far only how they look for the player, because
-//! one thing does it in games without monsters, too: the eye of the last boss.
+//! Monsters (`p_enemy.c`): so far only what happens in games without them,
+//! too. The eye of the last boss looks for the player, and the player and
+//! barrels are hurt and die. Monsters that see the player stop the program, as
+//! what they do then is not ported yet.
 
 use crate::{
     fixed::{approx_distance, FRACUNIT},
-    game::Game,
-    info::{MF_AMBUSH, MF_SHOOTABLE, MT_CYBORG, MT_SPIDER},
-    sounds::{SFX_BGSIT1, SFX_BGSIT2, SFX_POSIT1, SFX_POSIT3},
+    game::{Game, GameMode, SK_EASY},
+    info::*,
+    sounds::*,
     stop::Stop,
     tables::{point_to_angle2, ANG270, ANG90},
     thinker::ThinkerId,
     unported::SoundOrigin,
 };
 
+/// The room in `braintargets`.
+const MAXBRAINTARGETS: usize = 32;
 const MELEERANGE: i32 = 64 * FRACUNIT;
 
 impl Game {
@@ -29,10 +33,10 @@ impl Game {
         }
         let awake = match heard {
             // Those in ambush wait until they see it.
-            Some(target) if ambush => self.check_sight(actor, target)?,
+            Some(target) if ambush => self.check_sight(actor, target),
             heard => heard.is_some(),
         };
-        if !awake && !self.look_for_players(actor, false)? {
+        if !awake && !self.look_for_players(actor, false) {
             return Ok(());
         }
 
@@ -56,13 +60,144 @@ impl Game {
         Ok(())
     }
 
+    /// `A_Pain`
+    pub(crate) fn pain(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let sound = self.defs.mobjinfo[self.thinkers[actor].kind].painsound;
+        if sound != 0 {
+            self.start_sound(SoundOrigin::Thing(actor), sound);
+        }
+        Ok(())
+    }
+
+    /// `A_PlayerScream`: DOOM II has another one for a hard death.
+    pub(crate) fn player_scream(&mut self, mo: ThinkerId) -> Result<(), Stop> {
+        let hard = self.mode == GameMode::Commercial && self.thinkers[mo].health < -50;
+        let sound = if hard { SFX_PDIEHI } else { SFX_PLDETH };
+        self.start_sound(SoundOrigin::Thing(mo), sound);
+        Ok(())
+    }
+
+    /// `A_XScream`: torn to pieces.
+    pub(crate) fn xscream(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        self.start_sound(SoundOrigin::Thing(actor), SFX_SLOP);
+        Ok(())
+    }
+
+    /// `A_Scream`
+    pub(crate) fn scream(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let kind = self.thinkers[actor].kind;
+        let sound = match self.defs.mobjinfo[kind].deathsound {
+            0 => return Ok(()),
+            SFX_PODTH1..=SFX_PODTH3 => SFX_PODTH1 + self.random.p_random() % 3,
+            SFX_BGDTH1..=SFX_BGDTH2 => SFX_BGDTH1 + self.random.p_random() % 2,
+            sound => sound,
+        };
+        let origin = match kind {
+            MT_SPIDER | MT_CYBORG => SoundOrigin::Nowhere,
+            _ => SoundOrigin::Thing(actor),
+        };
+        self.start_sound(origin, sound);
+        Ok(())
+    }
+
+    /// `A_Fall`: one can walk over it now.
+    pub(crate) fn fall(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        self.thinkers[actor].flags &= !MF_SOLID;
+        Ok(())
+    }
+
+    /// `A_BrainAwake`: finds the places where cubes can go.
+    pub(crate) fn brain_awake(&mut self) -> Result<(), Stop> {
+        self.braintargeton = 0;
+        self.braintargets = self
+            .thinkers
+            .iter()
+            .filter(|(id, _)| {
+                let mobj = self.thinkers.mobj(*id);
+                mobj.is_some_and(|m| m.kind == MT_BOSSTARGET)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        if self.braintargets.len() > MAXBRAINTARGETS {
+            return Stop::unported("A_BrainAwake with more than 32 targets");
+        }
+        self.start_sound(SoundOrigin::Nowhere, SFX_BOSSIT);
+        Ok(())
+    }
+
+    /// `A_BrainSpit`: sends a cube to the next place.
+    pub(crate) fn brain_spit(&mut self, mo: ThinkerId) -> Result<(), Stop> {
+        self.brain_easy = !self.brain_easy;
+        if self.skill <= SK_EASY && !self.brain_easy {
+            return Ok(());
+        }
+        let Some(&target) = self.braintargets.get(self.braintargeton) else {
+            let message = "A_BrainSpit: numbraintargets was 0 (vanilla crashes here)";
+            return Err(message.to_string().into());
+        };
+        self.braintargeton = (self.braintargeton + 1) % self.braintargets.len();
+
+        let cube = self.spawn_missile(mo, target, MT_SPAWNSHOT)?;
+        let distance = self.thinkers[target].y.wrapping_sub(self.thinkers[mo].y);
+        let c = &mut self.thinkers[cube];
+        c.target = Some(target);
+        let tics = self.defs.states[c.state as usize].tics;
+        let flight = distance.checked_div(c.momy).and_then(|n| n.checked_div(tics));
+        c.reactiontime = flight.ok_or_else(|| "A_BrainSpit: division by zero".to_string())?;
+        self.start_sound(SoundOrigin::Nowhere, SFX_BOSPIT);
+        Ok(())
+    }
+
+    /// `A_SpawnSound`: a cube that flies.
+    pub(crate) fn spawn_sound(&mut self, mo: ThinkerId) -> Result<(), Stop> {
+        self.start_sound(SoundOrigin::Thing(mo), SFX_BOSCUB);
+        self.spawn_fly(mo)
+    }
+
+    /// `A_SpawnFly`: a cube becomes a monster where it was sent.
+    pub(crate) fn spawn_fly(&mut self, mo: ThinkerId) -> Result<(), Stop> {
+        let cube = &mut self.thinkers[mo];
+        cube.reactiontime = cube.reactiontime.wrapping_sub(1);
+        if cube.reactiontime != 0 {
+            return Ok(());
+        }
+        // Without a target it is the middle of the map.
+        let target = cube.target.and_then(|t| self.thinkers.mobj(t));
+        let (x, y, z) = target.map_or((0, 0, 0), |t| (t.x, t.y, t.z));
+        let fog = self.spawn_mobj(x, y, z, MT_SPAWNFIRE);
+        self.start_sound(SoundOrigin::Thing(fog), SFX_TELEPT);
+
+        let kind = match self.random.p_random() {
+            ..=49 => MT_TROOP,
+            50..=89 => MT_SERGEANT,
+            90..=119 => MT_SHADOWS,
+            120..=129 => MT_PAIN,
+            130..=159 => MT_HEAD,
+            160..=161 => MT_VILE,
+            162..=171 => MT_UNDEAD,
+            172..=191 => MT_BABY,
+            192..=221 => MT_FATSO,
+            222..=245 => MT_KNIGHT,
+            _ => MT_BRUISER,
+        };
+        let monster = self.spawn_mobj(x, y, z, kind);
+        if self.look_for_players(monster, true) {
+            let seestate = self.defs.mobjinfo[kind].seestate;
+            self.set_mobj_state(monster, seestate)?;
+        }
+        // Whatever is there dies.
+        self.teleport_move(monster, x, y)?;
+        self.remove_mobj(mo);
+        Ok(())
+    }
+
     /// `P_LookForPlayers`. Unless `all_around`, one behind its back is not
     /// noticed, if not very close.
     pub(crate) fn look_for_players(
         &mut self,
         actor: ThinkerId,
         all_around: bool,
-    ) -> Result<bool, Stop> {
+    ) -> bool {
         let player = self.player_mo();
         let stop = (self.thinkers[actor].lastlook - 1) & 3;
         let mut looks = 0;
@@ -70,15 +205,15 @@ impl Game {
         loop {
             if self.thinkers[actor].lastlook == 0 {
                 if looks == 2 || stop == 0 {
-                    return Ok(false);
+                    return false;
                 }
                 looks += 1;
                 if self.player.health > 0
-                    && self.check_sight(actor, player)?
+                    && self.check_sight(actor, player)
                     && (all_around || self.notices(actor, player))
                 {
                     self.thinkers[actor].target = Some(player);
-                    return Ok(true);
+                    return true;
                 }
             }
             let a = &mut self.thinkers[actor];
@@ -92,16 +227,5 @@ impl Game {
         let angle = point_to_angle2(a.x, a.y, t.x, t.y).wrapping_sub(a.angle);
         let behind = angle > ANG90 && angle < ANG270;
         !behind || approx_distance(t.x.wrapping_sub(a.x), t.y.wrapping_sub(a.y)) <= MELEERANGE
-    }
-
-    /// `P_CheckSight`: whether `from` can see any part of `to`. The REJECT
-    /// table knows many pairs of sectors for which it never can.
-    pub(crate) fn check_sight(&mut self, from: ThinkerId, to: ThinkerId) -> Result<bool, Stop> {
-        let sector = |id| self.level.subsectors[self.thinkers[id].subsector].sector;
-        let pair = sector(from) * self.level.sectors.len() + sector(to);
-        if self.level.reject[pair >> 3] & (1 << (pair & 7)) != 0 {
-            return Ok(false);
-        }
-        self.line_of_sight(from, to)
     }
 }

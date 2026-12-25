@@ -8,7 +8,7 @@ use crate::{
     level::MapThing,
     sounds::{SFX_OOF, SFX_TELEPT},
     stop::Stop,
-    tables::{Angle, ANG45},
+    tables::{finecosine, point_to_angle2, Angle, ANG45, ANGLETOFINESHIFT, FINESINE},
     thinker::{Thinker, ThinkerId},
     unported::SoundOrigin,
 };
@@ -110,6 +110,15 @@ impl Game {
     fn mobj_action(&mut self, id: ThinkerId, action: Action) -> Result<(), Stop> {
         match action {
             Action::Look => self.look(id),
+            Action::Pain => self.pain(id),
+            Action::PlayerScream => self.player_scream(id),
+            Action::XScream => self.xscream(id),
+            Action::Scream => self.scream(id),
+            Action::Fall => self.fall(id),
+            Action::BrainAwake => self.brain_awake(),
+            Action::BrainSpit => self.brain_spit(id),
+            Action::SpawnSound => self.spawn_sound(id),
+            Action::SpawnFly => self.spawn_fly(id),
             other => Stop::unported(&format!("A_{other:?}")),
         }
     }
@@ -130,6 +139,59 @@ impl Game {
             self.start_sound(SoundOrigin::Thing(id), deathsound);
         }
         Ok(())
+    }
+
+    /// `P_CheckMissileSpawn`: a new missile moves ahead a little, so that it
+    /// has a direction if it explodes at once.
+    fn check_missile_spawn(&mut self, id: ThinkerId) -> Result<(), Stop> {
+        let sooner = self.random.p_random() & 3;
+        let th = &mut self.thinkers[id];
+        th.tics = th.tics.wrapping_sub(sooner).max(1);
+        th.x = th.x.wrapping_add(th.momx >> 1);
+        th.y = th.y.wrapping_add(th.momy >> 1);
+        th.z = th.z.wrapping_add(th.momz >> 1);
+        let (x, y) = (th.x, th.y);
+        if !self.try_move(id, x, y)? {
+            self.explode_missile(id)?;
+        }
+        Ok(())
+    }
+
+    /// `P_SpawnMissile`: `source` sends a missile to `dest`.
+    pub(crate) fn spawn_missile(
+        &mut self,
+        source: ThinkerId,
+        dest: ThinkerId,
+        kind: usize,
+    ) -> Result<ThinkerId, Stop> {
+        let s = &self.thinkers[source];
+        let (x, y, z) = (s.x, s.y, s.z);
+        let d = &self.thinkers[dest];
+        let (to_x, to_y, to_z) = (d.x, d.y, d.z);
+        let fuzzy = d.flags & MF_SHADOW != 0;
+        let info = &self.defs.mobjinfo[kind];
+        let (seesound, speed) = (info.seesound, info.speed);
+
+        let id = self.spawn_mobj(x, y, z.wrapping_add(32 * FRACUNIT), kind);
+        if seesound != 0 {
+            self.start_sound(SoundOrigin::Thing(id), seesound);
+        }
+        let mut angle = point_to_angle2(x, y, to_x, to_y);
+        if fuzzy {
+            angle = angle.wrapping_add((self.random.p_sub_random() << 20) as u32);
+        }
+        let fine = (angle >> ANGLETOFINESHIFT) as usize;
+        let distance = approx_distance(to_x.wrapping_sub(x), to_y.wrapping_sub(y));
+        let tics = distance.wrapping_div(speed).max(1);
+
+        let th = &mut self.thinkers[id];
+        th.target = Some(source);
+        th.angle = angle;
+        th.momx = fixed::mul(speed, finecosine(fine));
+        th.momy = fixed::mul(speed, FINESINE[fine]);
+        th.momz = to_z.wrapping_sub(z).wrapping_div(tics);
+        self.check_missile_spawn(id)?;
+        Ok(id)
     }
 
     /// `P_XYMovement`
@@ -369,6 +431,9 @@ impl Game {
     /// `P_RemoveMobj`. Things come back in deathmatch only, so they are not
     /// remembered.
     pub(crate) fn remove_mobj(&mut self, id: ThinkerId) {
+        if self.player.attacker == Some(id) {
+            self.player.attacker_at = self.thinkers.mobj(id).map(|m| (m.x, m.y));
+        }
         self.unset_thing_position(id);
         self.stop_sound(SoundOrigin::Thing(id));
         self.thinkers.remove(id);

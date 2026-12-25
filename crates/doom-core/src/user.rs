@@ -117,8 +117,11 @@ impl Game {
         let id = self.player_mo();
         let attacker = self.player.attacker.filter(|&a| a != id);
         let mut fades = true;
-        if let Some(killer) = attacker.and_then(|a| self.thinkers.mobj(a)) {
-            let (x, y) = (killer.x, killer.y);
+        let killer = attacker.and_then(|a| match self.thinkers.mobj(a) {
+            Some(killer) => Some((killer.x, killer.y)),
+            None => self.player.attacker_at,
+        });
+        if let Some((x, y)) = killer {
             let mo = &mut self.thinkers[id];
             let angle = point_to_angle2(mo.x, mo.y, x, y);
             let delta = angle.wrapping_sub(mo.angle);

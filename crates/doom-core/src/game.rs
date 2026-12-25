@@ -4,14 +4,19 @@
 
 use crate::{
     anims::PicAnims,
+    ceilings::MAXCEILINGS,
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
     items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
+    maputl::Opening,
+    movement::Move,
+    plats::MAXPLATS,
     random::Random,
     spec::{Button, MAXBUTTONS},
     stop::Stop,
+    switches::init_switches,
     textures::{Flats, Textures},
     thinker::{ThinkerId, Thinkers},
     tick::Demo,
@@ -23,6 +28,7 @@ pub const TICRATE: i32 = 35;
 
 // Skill levels (`skill_t`).
 pub const SK_BABY: i32 = 0;
+pub const SK_EASY: i32 = 1;
 pub const SK_NIGHTMARE: i32 = 4;
 
 /// Which DOOM the game data is for (`GameMode_t`).
@@ -101,6 +107,13 @@ pub const CF_NOMOMENTUM: i32 = 4;
 
 /// Three key cards and three skull keys.
 pub const NUMCARDS: usize = 6;
+// Places in `Player::cards` (`card_t`).
+pub const IT_BLUECARD: usize = 0;
+pub const IT_YELLOWCARD: usize = 1;
+pub const IT_REDCARD: usize = 2;
+pub const IT_BLUESKULL: usize = 3;
+pub const IT_YELLOWSKULL: usize = 4;
+pub const IT_REDSKULL: usize = 5;
 
 /// `playerstate_t`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -142,6 +155,8 @@ pub struct Player {
     /// Tics left of each power-up (`PW_` numbers), for most of them.
     pub powers: [i32; NUMPOWERS],
     pub cards: [bool; NUMCARDS],
+    /// Has a backpack, which doubled `maxammo`.
+    pub backpack: bool,
     pub readyweapon: usize,
     pub pendingweapon: usize,
     pub weaponowned: [bool; NUMWEAPONS],
@@ -160,6 +175,9 @@ pub struct Player {
     pub bonuscount: i32,
     /// Who did the last damage.
     pub attacker: Option<ThinkerId>,
+    /// Where that was when it was removed. The original still looks there: at
+    /// memory that is free by then, but mostly unchanged.
+    pub attacker_at: Option<(Fixed, Fixed)>,
     pub extralight: i32,
     pub fixedcolormap: i32,
     /// The weapon and its flash.
@@ -237,10 +255,30 @@ pub struct Game {
     pub scrolling_lines: Vec<usize>,
     /// `buttonlist`: the switches that turn back.
     pub buttons: [Option<Button>; MAXBUTTONS],
+    /// `switchlist`: the textures of switches, each before and after.
+    pub switches: Vec<i16>,
+    /// `activeplats` and `activeceilings`: what moves, in no order.
+    pub active_plats: [Option<ThinkerId>; MAXPLATS],
+    pub active_ceilings: [Option<ThinkerId>; MAXCEILINGS],
     /// `onground`: whether the player stood when that last mattered.
     pub onground: bool,
     /// The line with the lowest ceiling where the last move was tried.
     pub ceilingline: Option<usize>,
+    /// The rest of what is known about that move.
+    pub mv: Move,
+    /// The opening of the line that was looked at last.
+    pub opening: Opening,
+    /// Changes when the lines are looked at anew. See `Line::validcount`.
+    pub validcount: i32,
+    /// `braintargets`: where the last boss sends its cubes, and
+    /// `braintargeton`, the next of them.
+    pub braintargets: Vec<ThinkerId>,
+    pub braintargeton: usize,
+    /// `easy` of `A_BrainSpit`: every other cube is left out in easy games.
+    /// It lives longer than a level.
+    pub brain_easy: bool,
+    /// The player left through the secret exit.
+    pub secret_exit: bool,
 }
 
 impl Game {
@@ -252,6 +290,7 @@ impl Game {
         Ok(Game {
             mode: GameMode::of(&wad),
             anims: PicAnims::new(&wad, &defs, &textures, flats)?,
+            switches: init_switches(GameMode::of(&wad), &textures, &defs.strings)?,
             defs,
             texture_translation: (0..textures.len()).collect(),
             flat_translation: (0..flats.count as i32).collect(),
@@ -284,7 +323,16 @@ impl Game {
             scrolling_lines: Vec::new(),
             buttons: [None; MAXBUTTONS],
             onground: false,
+            active_plats: [None; MAXPLATS],
+            active_ceilings: [None; MAXCEILINGS],
             ceilingline: None,
+            mv: Move::default(),
+            opening: Opening::default(),
+            validcount: 1,
+            braintargets: Vec::new(),
+            braintargeton: 0,
+            brain_easy: false,
+            secret_exit: false,
         })
     }
 
@@ -379,6 +427,14 @@ impl Game {
 
     /// `G_ExitLevel`
     pub fn exit_level(&mut self) {
+        self.secret_exit = false;
+        self.action = GameAction::Completed;
+    }
+
+    /// `G_SecretExitLevel`. DOOM II can lack its secret levels.
+    pub fn secret_exit_level(&mut self) {
+        let has_levels = self.wad.check_num_for_name("MAP31").is_some();
+        self.secret_exit = self.mode != GameMode::Commercial || has_levels;
         self.action = GameAction::Completed;
     }
 
@@ -409,7 +465,8 @@ impl Game {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{info::*, level::MapThing, spec::Strobe, thinker::Thinker, wad::tests::build};
+    use crate::{info::*, level::MapThing, spec::Strobe, switches::SWITCHES, thinker::Thinker,
+        wad::tests::build};
 
     fn shorts(rows: &[&[i16]]) -> Vec<u8> {
         rows.iter().flat_map(|r| r.iter()).flat_map(|n| n.to_le_bytes()).collect()
@@ -417,9 +474,18 @@ pub(crate) mod tests {
 
     /// E1M1 is one square room, 256 wide, from (0, 0), with this special.
     pub(crate) fn room(special: i16, things: &[&[i16]]) -> Game {
-        let mut texture = [1i32, 8].map(i32::to_le_bytes).concat();
-        texture.extend(b"SKY1\0\0\0\0");
-        texture.extend(shorts(&[&[0, 0, 1, 1, 0, 0, 0]]));
+        // The sky, and the switches of the shareware data.
+        let switches = SWITCHES.iter().filter(|s| s.2 == 1).flat_map(|s| [s.0, s.1]);
+        let names: Vec<_> = ["SKY1"].into_iter().chain(switches).collect();
+        let count = names.len() as i32;
+        let mut texture = count.to_le_bytes().to_vec();
+        texture.extend((0..count).flat_map(|i| (4 + 4 * count + 22 * i).to_le_bytes()));
+        for name in names {
+            let mut padded = [0; 8];
+            padded[..name.len()].copy_from_slice(name.as_bytes());
+            texture.extend(padded);
+            texture.extend(shorts(&[&[0, 0, 1, 1, 0, 0, 0]]));
+        }
         let mut sector = shorts(&[&[0, 128]]);
         sector.extend(b"F_SKY1\0\0F_SKY1\0\0");
         sector.extend(shorts(&[&[160, special, 0]]));
