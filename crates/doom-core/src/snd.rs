@@ -1,15 +1,19 @@
-//! Mode `snd`: `probe_snd` in `ref/headless/main.c`. The music directives are
-//! not ported yet.
+//! Mode `snd`: sound effects and music without the game (`probe_snd` in
+//! `ref/headless/main.c`).
 
 use crate::{
     case::Case,
     defs::Defs,
     fnv,
     mixer::{Mixer, NUM_CHANNELS, SAMPLES_PER_TIC},
+    oplmusic::Music,
     wad::Wad,
     Failure, LoadWad,
 };
 use std::fmt::Write;
+
+/// The music volume that the game sets when it starts.
+const START_VOLUME: u8 = 8 * 8;
 
 pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
     let iwad = case
@@ -18,6 +22,10 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
     let wad = load(iwad).and_then(Wad::new).map_err(Failure::Bad)?;
     let defs = Defs::for_wad(&wad).map_err(Failure::Bad)?;
     let mut mixer = Mixer::default();
+    let genmidi = wad.lump_by_name("GENMIDI").map_err(Failure::Bad)?;
+    let mut music = Music::new(&genmidi);
+    music.set_volume(START_VOLUME);
+
     let mut out = String::new();
     for line in &case.lines {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -43,10 +51,31 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
                 mixer.update_params(int(channel)?, int(vol)?, int(sep)?);
             }
             ["stop", channel] => mixer.stop(int(channel)?),
+            ["song", name, looping] => {
+                let looping = int(looping)?;
+                if music.is_playing() {
+                    music.stop_song();
+                }
+                let song = match wad.check_num_for_name(name) {
+                    Some(n) => music.register_song(&wad.lump(n).map_err(Failure::Bad)?),
+                    None => None,
+                };
+                let _ = writeln!(out, "song {name} {}", u8::from(song.is_some()));
+                if let Some(song) = song {
+                    music.play_song(song, looping != 0);
+                }
+            }
+            ["musvol", volume] => {
+                let volume = volume.parse().ok().filter(|v| *v <= 127).ok_or_else(bad)?;
+                music.set_volume(volume);
+            }
+            ["pause"] => music.pause(),
+            ["resume"] => music.resume(),
             ["mix", tics] => {
                 for _ in 0..int(tics)? {
                     let mut pcm = [0; SAMPLES_PER_TIC * 2];
                     mixer.mix(&mut pcm);
+                    music.mix(&mut pcm);
                     let hash = pcm.iter().fold(fnv::INIT, |h, s| fnv::fnv(h, &s.to_le_bytes()));
                     let _ = writeln!(out, "A {hash:016x}");
                 }
@@ -55,9 +84,7 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
                 }
                 out.push('\n');
             }
-            ["song" | "musvol" | "pause" | "resume", ..] => {
-                return Err(Failure::NotImplemented("snd (music)"));
-            }
+            // The reference passes over other lines.
             _ => {}
         }
     }
@@ -98,5 +125,31 @@ mod tests {
     fn load(name: &str) -> Result<Vec<u8>, String> {
         let path = format!("{}/../../wads/{name}.wad", env!("CARGO_MANIFEST_DIR"));
         std::fs::read(&path).map_err(|e| format!("{path}: {e}"))
+    }
+
+    // The expected hashes are of what `refdoom snd` writes for the same case.
+
+    #[test]
+    fn mus_songs_volume_and_pause() {
+        let case = "iwad doom1\nmix 1\nsong D_E1M1 1\nmix 40\npause\nmix 5\nmusvol 90\n\
+            resume\nmix 30\nsong NOTHERE 0\nmix 2\nsong D_INTROA 0\nmix 60\n";
+        let out = run(&Case::parse(case), &load).unwrap();
+        assert_eq!(fnv::fnv(fnv::INIT, out.as_bytes()), 0xb6de_4fa7_8283_7606);
+    }
+
+    #[test]
+    fn midi_song() {
+        let case = "iwad freedoom2\nsong D_DM2TTL 1\nmusvol 127\nmix 80\npause\nmix 7\n\
+            resume\nmix 200\n";
+        let out = run(&Case::parse(case), &load).unwrap();
+        assert_eq!(fnv::fnv(fnv::INIT, out.as_bytes()), 0x3866_4928_75c2_18b7);
+    }
+
+    #[test]
+    fn refuses_bad_directives() {
+        for line in ["musvol 128", "musvol -1", "mix x", "song D_E1M1 yes"] {
+            let case = Case::parse(&format!("iwad doom1\n{line}\n"));
+            assert!(matches!(run(&case, &load), Err(Failure::Bad(_))), "{line}");
+        }
     }
 }
