@@ -11,6 +11,7 @@ pub mod case;
 pub mod ceilings;
 pub mod defs;
 pub mod deh;
+mod donut;
 mod doors;
 mod enemy;
 pub mod fixed;

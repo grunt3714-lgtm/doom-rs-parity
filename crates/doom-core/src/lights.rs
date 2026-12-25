@@ -96,7 +96,7 @@ impl Game {
     }
 
     /// `EV_StartLightStrobing`
-    pub fn start_light_strobing(&mut self, line: usize) {
+    pub(crate) fn start_light_strobing(&mut self, line: usize) {
         for sector in self.sectors_tagged_by(line) {
             if self.level.sectors[sector].specialdata.is_none() {
                 self.spawn_strobe(sector, SLOWDARK, false);
@@ -105,7 +105,7 @@ impl Game {
     }
 
     /// `EV_TurnTagLightsOff`
-    pub fn turn_tag_lights_off(&mut self, line: usize) {
+    pub(crate) fn turn_tag_lights_off(&mut self, line: usize) {
         for sector in self.sectors_tagged_by(line) {
             let light = self.level.sectors[sector].lightlevel.into();
             let min = self.level.min_surrounding_light(sector, light);
@@ -115,7 +115,7 @@ impl Game {
 
     /// `EV_LightTurnOn`. 0 is the brightest light around, but only for the
     /// first sector that has any: the others get the same, like the original's.
-    pub fn light_turn_on(&mut self, line: usize, mut bright: i32) {
+    pub(crate) fn light_turn_on(&mut self, line: usize, mut bright: i32) {
         for sector in self.sectors_tagged_by(line) {
             if bright == 0 {
                 let lights = self.level.neighbours(sector);

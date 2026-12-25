@@ -40,6 +40,7 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
 struct Script {
     tics: i32,
     demo: Vec<u8>,
+    /// What is done before a tic. Exits come before everything else.
     acts: Vec<(i32, Act)>,
 }
 
@@ -50,12 +51,16 @@ enum Act {
     Spawn(i32, i32),
     /// `act` with HOW 3: a special for the player's sector.
     Sector(i32),
+    /// `act` with another HOW: the player sets off a line with this special.
+    Line {
+        line: usize,
+        special: i32,
+        how: i32,
+    },
     /// `exit`: the end of the level, or its secret end.
     Exit(bool),
     /// `kill`: everything that can be hurt but the player.
     Kill,
-    /// The name of a directive that needs what is not ported yet.
-    Unported(&'static str),
 }
 
 impl Script {
@@ -74,7 +79,10 @@ impl Script {
                     acts.push((tic, Act::Spawn(kind, distance)));
                 }
                 ("act", &[tic, _, special, 3, ..]) => acts.push((tic, Act::Sector(special))),
-                ("act", &[tic, _, _, _, ..]) => acts.push((tic, Act::Unported("act"))),
+                ("act", &[tic, line, special, how, ..]) => {
+                    let line = usize::try_from(line).map_err(|_| bad())?;
+                    acts.push((tic, Act::Line { line, special, how }));
+                }
                 ("kill", &[tic, ..]) => acts.push((tic, Act::Kill)),
                 ("exit", &[tic, secret, ..]) => acts.push((tic, Act::Exit(secret != 0))),
                 ("args" | "key" | "mouse", _) => return Err(Failure::Unported(word.into())),
@@ -83,6 +91,7 @@ impl Script {
         }
         // Then the game starts with its title.
         let demo = demo.ok_or_else(|| Failure::Unported("a case without a demo".into()))?;
+        acts.sort_by_key(|(_, act)| !matches!(act, Act::Exit(_)));
         Ok(Script { tics, demo, acts })
     }
 }
@@ -139,7 +148,8 @@ impl Game {
         if self.gamestate != GameState::Level {
             return Ok(());
         }
-        let mo = &self.thinkers[self.player_mo()];
+        let player = self.player_mo();
+        let mo = &self.thinkers[player];
         match act {
             Act::Spawn(kind, distance) => {
                 let angle = mo.angle;
@@ -166,7 +176,21 @@ impl Game {
                 let sector = self.level.subsectors[mo.subsector].sector;
                 self.level.sectors[sector].special = (special % 18) as i16;
             }
-            Act::Unported(directive) => return Stop::unported(directive),
+            Act::Line { line, special, how } => {
+                // Of the lines with a tag.
+                let lines = self.level.lines.iter().enumerate();
+                let tagged: Vec<_> = lines.filter(|(_, l)| l.tag != 0).map(|(i, _)| i).collect();
+                if tagged.is_empty() {
+                    return Ok(());
+                }
+                let line = tagged[line % tagged.len()];
+                self.level.lines[line].special = special as i16;
+                match how {
+                    0 => _ = self.use_special_line(player, line, 0)?,
+                    1 => self.cross_special_line(line, 0, player)?,
+                    _ => self.shoot_special_line(player, line)?,
+                }
+            }
         }
         Ok(())
     }

@@ -1,6 +1,5 @@
 //! Floors that move and stairs that rise (`p_floor.c`), and the step that
-//! everything makes that moves a floor or a ceiling. Those that no line in the
-//! game data asks for are not ported yet.
+//! everything makes that moves a floor or a ceiling.
 
 use crate::{
     fixed::{Fixed, FRACUNIT},
@@ -12,7 +11,7 @@ use crate::{
     unported::SoundOrigin,
 };
 
-const FLOORSPEED: Fixed = FRACUNIT;
+pub(crate) const FLOORSPEED: Fixed = FRACUNIT;
 
 /// `STAIRS_UNINITIALIZED_CRUSH_FIELD_VALUE`: DOOM forgot to say whether stairs
 /// crush. What was in memory hurts who does not fit, but as it is not 1 the
@@ -51,11 +50,15 @@ pub enum FloorKind {
     /// Takes the picture and the special of a sector around it at the end.
     LowerAndChange,
     Raise24,
+    /// Takes the picture and the special of the front of the line at once.
+    Raise24AndChange,
+    /// By the height of the lowest texture around it.
+    RaiseToTexture,
     RaiseCrush,
     RaiseTurbo,
     Raise512,
-    /// By the height of the lowest texture around it.
-    RaiseToTexture,
+    /// The ring around a donut. It has a new picture when it is up.
+    DonutRaise,
 }
 
 /// `stair_e`
@@ -173,7 +176,10 @@ impl Game {
         }
         let s = &mut self.level.sectors[sector];
         s.specialdata = None;
-        if floor.kind == FloorKind::LowerAndChange {
+        if matches!(
+            (direction, floor.kind),
+            (-1, FloorKind::LowerAndChange) | (1, FloorKind::DonutRaise)
+        ) {
             s.special = floor.newspecial as i16;
             s.floorpic = floor.texture as i16;
         }
@@ -183,7 +189,20 @@ impl Game {
 
     /// `EV_DoFloor`: whether any floor starts to move.
     pub(crate) fn do_floor(&mut self, line: usize, kind: FloorKind) -> Result<bool, Stop> {
-        self.do_tagged_floor(self.level.lines[line].tag, kind)
+        let tag = self.level.lines[line].tag;
+        if kind != FloorKind::Raise24AndChange {
+            return self.do_tagged_floor(tag, kind);
+        }
+        let mut starting = self.sectors_tagged(tag);
+        starting.retain(|&s| self.level.sectors[s].specialdata.is_none());
+        let any = self.do_tagged_floor(tag, kind)?;
+        let front = &self.level.sectors[self.level.lines[line].frontsector];
+        let (floorpic, special) = (front.floorpic, front.special);
+        for sector in starting {
+            let s = &mut self.level.sectors[sector];
+            (s.floorpic, s.special) = (floorpic, special);
+        }
+        Ok(any)
     }
 
     /// `EV_DoFloor` without a line: the death of a boss moves floors.
@@ -243,9 +262,13 @@ impl Game {
                 level.next_highest_floor(sector)?
             }
             FloorKind::RaiseToNearest => level.next_highest_floor(sector)?,
-            FloorKind::Raise24 => s.floorheight.wrapping_add(24 * FRACUNIT),
+            FloorKind::Raise24 | FloorKind::Raise24AndChange => {
+                s.floorheight.wrapping_add(24 * FRACUNIT)
+            }
             FloorKind::RaiseToTexture => s.floorheight.wrapping_add(self.lowest_texture(sector)),
             FloorKind::Raise512 => s.floorheight.wrapping_add(512 * FRACUNIT),
+            // A donut starts these itself.
+            FloorKind::DonutRaise => s.floorheight,
             FloorKind::LowerAndChange => {
                 floor.direction = -1;
                 let dest = level.lowest_floor_surrounding(sector);

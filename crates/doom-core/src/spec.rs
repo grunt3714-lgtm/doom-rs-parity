@@ -197,12 +197,15 @@ impl Game {
             5 => _ = self.do_floor(line, FloorKind::Raise)?,
             6 => _ = self.do_ceiling(line, CeilingKind::FastCrushAndRaise),
             8 => _ = self.build_stairs(line, StairKind::Build8),
+            10 => _ = self.do_plat(line, PlatKind::DownWaitUpStay)?,
             12 => self.light_turn_on(line, 0),
             13 => self.light_turn_on(line, 255),
             16 => _ = self.do_door(line, DoorKind::Close30ThenOpen),
+            17 => self.start_light_strobing(line),
             19 => _ = self.do_floor(line, FloorKind::Lower)?,
             22 => _ = self.do_plat(line, PlatKind::RaiseToNearestAndChange)?,
             25 => _ = self.do_ceiling(line, CeilingKind::CrushAndRaise),
+            30 => _ = self.do_floor(line, FloorKind::RaiseToTexture)?,
             35 => self.light_turn_on(line, 35),
             36 => _ = self.do_floor(line, FloorKind::TurboLower)?,
             37 => _ = self.do_floor(line, FloorKind::LowerAndChange)?,
@@ -213,10 +216,16 @@ impl Game {
                 // The ceiling has the sector already, so this does nothing.
                 self.do_floor(line, FloorKind::LowerToLowest)?;
             }
+            44 => _ = self.do_ceiling(line, CeilingKind::LowerAndCrush),
             53 => _ = self.do_plat(line, PlatKind::PerpetualRaise)?,
+            54 => self.stop_plats(line, true),
             56 => _ = self.do_floor(line, FloorKind::RaiseCrush)?,
+            57 => self.stop_ceilings(line, true),
             58 => _ = self.do_floor(line, FloorKind::Raise24)?,
+            59 => _ = self.do_floor(line, FloorKind::Raise24AndChange)?,
             100 => _ = self.build_stairs(line, StairKind::Turbo16),
+            104 => self.turn_tag_lights_off(line),
+            108 => _ = self.do_door(line, DoorKind::BlazeRaise),
             109 => _ = self.do_door(line, DoorKind::BlazeOpen),
             110 => _ = self.do_door(line, DoorKind::BlazeClose),
             119 => _ = self.do_floor(line, FloorKind::RaiseToNearest)?,
@@ -241,15 +250,29 @@ impl Game {
     ) -> Result<(), Stop> {
         match special {
             52 => self.exit_level(),
+            72 => _ = self.do_ceiling(line, CeilingKind::LowerAndCrush),
+            73 => _ = self.do_ceiling(line, CeilingKind::CrushAndRaise),
+            74 => self.stop_ceilings(line, true),
             75 => _ = self.do_door(line, DoorKind::Close),
             76 => _ = self.do_door(line, DoorKind::Close30ThenOpen),
             77 => _ = self.do_ceiling(line, CeilingKind::FastCrushAndRaise),
+            79 => self.light_turn_on(line, 35),
+            80 => self.light_turn_on(line, 0),
+            81 => self.light_turn_on(line, 255),
             82 => _ = self.do_floor(line, FloorKind::LowerToLowest)?,
             83 => _ = self.do_floor(line, FloorKind::Lower)?,
+            84 => _ = self.do_floor(line, FloorKind::LowerAndChange)?,
             86 => _ = self.do_door(line, DoorKind::Open),
+            87 => _ = self.do_plat(line, PlatKind::PerpetualRaise)?,
             88 => _ = self.do_plat(line, PlatKind::DownWaitUpStay)?,
+            89 => self.stop_plats(line, true),
             90 => _ = self.do_door(line, DoorKind::Normal),
             91 => _ = self.do_floor(line, FloorKind::Raise)?,
+            92 => _ = self.do_floor(line, FloorKind::Raise24)?,
+            93 => _ = self.do_floor(line, FloorKind::Raise24AndChange)?,
+            94 => _ = self.do_floor(line, FloorKind::RaiseCrush)?,
+            95 => _ = self.do_plat(line, PlatKind::RaiseToNearestAndChange)?,
+            96 => _ = self.do_floor(line, FloorKind::RaiseToTexture)?,
             97 => _ = self.teleport(line, side, thing)?,
             98 => _ = self.do_floor(line, FloorKind::TurboLower)?,
             105 => _ = self.do_door(line, DoorKind::BlazeRaise),
@@ -261,12 +284,6 @@ impl Game {
             126 => _ = self.teleport(line, side, thing)?,
             128 => _ = self.do_floor(line, FloorKind::RaiseToNearest)?,
             129 => _ = self.do_floor(line, FloorKind::RaiseTurbo)?,
-
-            // No line in the game data has these.
-            10 | 17 | 30 | 44 | 54 | 57 | 59 | 72..=74 | 79..=81 | 84 | 87 | 89 | 92..=96 | 104
-            | 108 => {
-                return Stop::unported(&format!("P_CrossSpecialLine for special {special}"));
-            }
             _ => {}
         }
         Ok(())

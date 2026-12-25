@@ -1,5 +1,4 @@
-//! Ceilings that move (`p_ceilng.c`). Those that no line in the game data asks
-//! for are not ported yet, nor is stopping crushers.
+//! Ceilings that move (`p_ceilng.c`).
 
 use crate::{
     fixed::{Fixed, FRACUNIT},
@@ -20,6 +19,8 @@ pub const MAXCEILINGS: usize = 30;
 pub enum CeilingKind {
     LowerToFloor,
     RaiseToHighest,
+    /// Down to 8 above the floor. Despite its name it does not crush.
+    LowerAndCrush,
     CrushAndRaise,
     FastCrushAndRaise,
     SilentCrushAndRaise,
@@ -36,6 +37,9 @@ pub struct Ceiling {
     pub crush: i32,
     /// 1 up, -1 down.
     pub direction: i32,
+    /// It stands still until it is started again. The original has direction 0
+    /// for that, and keeps the other.
+    pub stopped: bool,
 }
 
 impl Game {
@@ -45,6 +49,9 @@ impl Game {
         id: ThinkerId,
         ceiling: &mut Ceiling,
     ) -> Result<bool, Stop> {
+        if ceiling.stopped {
+            return Ok(false);
+        }
         let Ceiling {
             kind,
             sector,
@@ -65,13 +72,20 @@ impl Game {
         }
 
         match (step, kind) {
-            (Step::PastDest, CeilingKind::LowerToFloor) if direction == -1 => {
+            (Step::PastDest, CeilingKind::LowerToFloor | CeilingKind::LowerAndCrush)
+                if direction == -1 =>
+            {
                 return Ok(self.remove_active_ceiling(id, sector));
             }
             (Step::PastDest, CeilingKind::RaiseToHighest) if direction == 1 => {
                 return Ok(self.remove_active_ceiling(id, sector));
             }
-            (Step::PastDest, CeilingKind::LowerToFloor | CeilingKind::RaiseToHighest) => {}
+            (
+                Step::PastDest,
+                CeilingKind::LowerToFloor
+                | CeilingKind::LowerAndCrush
+                | CeilingKind::RaiseToHighest,
+            ) => {}
             (Step::PastDest, _) => {
                 // Crushers turn around.
                 if silent {
@@ -82,7 +96,12 @@ impl Game {
                 }
                 ceiling.direction = -direction;
             }
-            (Step::Crushed, CeilingKind::CrushAndRaise | CeilingKind::SilentCrushAndRaise) => {
+            (
+                Step::Crushed,
+                CeilingKind::CrushAndRaise
+                | CeilingKind::SilentCrushAndRaise
+                | CeilingKind::LowerAndCrush,
+            ) => {
                 // It takes its time with a victim.
                 ceiling.speed = CEILSPEED / 8;
             }
@@ -93,6 +112,15 @@ impl Game {
 
     /// `EV_DoCeiling`: whether any ceiling starts to move.
     pub(crate) fn do_ceiling(&mut self, line: usize, kind: CeilingKind) -> bool {
+        if matches!(
+            kind,
+            CeilingKind::CrushAndRaise
+                | CeilingKind::FastCrushAndRaise
+                | CeilingKind::SilentCrushAndRaise
+        ) {
+            // `P_ActivateInStasisCeiling`
+            self.stop_ceilings(line, false);
+        }
         let mut any = false;
         for sector in self.sectors_tagged_by(line) {
             let s = &self.level.sectors[sector];
@@ -108,9 +136,13 @@ impl Game {
                 speed: CEILSPEED,
                 crush: 0,
                 direction: -1,
+                stopped: false,
             };
             match kind {
                 CeilingKind::LowerToFloor => ceiling.bottomheight = s.floorheight,
+                CeilingKind::LowerAndCrush => {
+                    ceiling.bottomheight = s.floorheight.wrapping_add(8 * FRACUNIT);
+                }
                 CeilingKind::RaiseToHighest => {
                     ceiling.topheight = self.level.highest_ceiling_surrounding(sector);
                     ceiling.direction = 1;
@@ -133,6 +165,20 @@ impl Game {
             }
         }
         any
+    }
+
+    /// `EV_CeilingCrushStop`, and with `stop` false `P_ActivateInStasisCeiling`:
+    /// stops the ceilings with the tag of a line, or lets them go on. Those
+    /// that are not on the list do neither.
+    pub(crate) fn stop_ceilings(&mut self, line: usize, stop: bool) {
+        let tag = self.level.lines[line].tag;
+        for id in self.active_ceilings.into_iter().flatten() {
+            if let Some(Thinker::Ceiling(ceiling)) = self.thinkers.get_mut(id) {
+                if self.level.sectors[ceiling.sector].tag == tag {
+                    ceiling.stopped = stop;
+                }
+            }
+        }
     }
 
     /// `P_RemoveActiveCeiling`: whether it is on the list, and so can end.

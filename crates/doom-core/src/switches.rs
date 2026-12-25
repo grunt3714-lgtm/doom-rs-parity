@@ -176,8 +176,8 @@ impl Game {
                 }
                 return Ok(true);
             }
-            138 => {
-                self.light_turn_on(line, 255);
+            138 | 139 => {
+                self.light_turn_on(line, if ld.special == 138 { 255 } else { 35 });
                 self.change_switch_texture(line, true)?;
                 return Ok(true);
             }
@@ -187,15 +187,25 @@ impl Game {
         // Whether the switch works again, and whether something happened.
         let (again, done) = match ld.special {
             7 => (false, self.build_stairs(line, StairKind::Build8)),
+            9 => (false, self.do_donut(line)),
+            14 => (false, self.do_plat(line, PlatKind::RaiseAndChange(32))?),
+            15 => (false, self.do_plat(line, PlatKind::RaiseAndChange(24))?),
             18 => (false, self.do_floor(line, FloorKind::RaiseToNearest)?),
             20 => (false, self.do_plat(line, PlatKind::RaiseToNearestAndChange)?),
+            21 => (false, self.do_plat(line, PlatKind::DownWaitUpStay)?),
             23 => (false, self.do_floor(line, FloorKind::LowerToLowest)?),
+            29 => (false, self.do_door(line, DoorKind::Normal)),
+            41 => (false, self.do_ceiling(line, CeilingKind::LowerToFloor)),
             49 => (false, self.do_ceiling(line, CeilingKind::CrushAndRaise)),
+            50 => (false, self.do_door(line, DoorKind::Close)),
+            55 => (false, self.do_floor(line, FloorKind::RaiseCrush)?),
             71 => (false, self.do_floor(line, FloorKind::TurboLower)?),
             101 => (false, self.do_floor(line, FloorKind::Raise)?),
             102 => (false, self.do_floor(line, FloorKind::Lower)?),
             103 => (false, self.do_door(line, DoorKind::Open)),
+            111 => (false, self.do_door(line, DoorKind::BlazeRaise)),
             112 => (false, self.do_door(line, DoorKind::BlazeOpen)),
+            113 => (false, self.do_door(line, DoorKind::BlazeClose)),
             122 => (false, self.do_plat(line, PlatKind::BlazeDownWaitUpStay)?),
             127 => (false, self.build_stairs(line, StairKind::Turbo16)),
             131 => (false, self.do_floor(line, FloorKind::RaiseTurbo)?),
@@ -205,12 +215,17 @@ impl Game {
             }
             140 => (false, self.do_floor(line, FloorKind::Raise512)?),
 
+            42 => (true, self.do_door(line, DoorKind::Close)),
+            43 => (true, self.do_ceiling(line, CeilingKind::LowerToFloor)),
             45 => (true, self.do_floor(line, FloorKind::Lower)?),
             60 => (true, self.do_floor(line, FloorKind::LowerToLowest)?),
             61 => (true, self.do_door(line, DoorKind::Open)),
             62 => (true, self.do_plat(line, PlatKind::DownWaitUpStay)?),
             63 => (true, self.do_door(line, DoorKind::Normal)),
             64 => (true, self.do_floor(line, FloorKind::Raise)?),
+            65 => (true, self.do_floor(line, FloorKind::RaiseCrush)?),
+            66 => (true, self.do_plat(line, PlatKind::RaiseAndChange(24))?),
+            67 => (true, self.do_plat(line, PlatKind::RaiseAndChange(32))?),
             68 => (true, self.do_plat(line, PlatKind::RaiseToNearestAndChange)?),
             69 => (true, self.do_floor(line, FloorKind::RaiseToNearest)?),
             70 => (true, self.do_floor(line, FloorKind::TurboLower)?),
@@ -220,12 +235,10 @@ impl Game {
             }
             114 => (true, self.do_door(line, DoorKind::BlazeRaise)),
             115 => (true, self.do_door(line, DoorKind::BlazeOpen)),
+            116 => (true, self.do_door(line, DoorKind::BlazeClose)),
             123 => (true, self.do_plat(line, PlatKind::BlazeDownWaitUpStay)?),
+            132 => (true, self.do_floor(line, FloorKind::RaiseTurbo)?),
 
-            // Lines with a donut (9) are in one level only, and the others in
-            // none.
-            special @ (9 | 14 | 15 | 21 | 29 | 41..=43 | 50 | 55 | 65..=67 | 111 | 113 | 116 | 132
-            | 139) => return Stop::unported(&format!("P_UseSpecialLine for special {special}")),
             // Nothing to use.
             _ => return Ok(true),
         };

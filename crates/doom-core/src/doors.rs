@@ -256,7 +256,8 @@ impl Game {
         let direction = match self.thinkers.get_mut(mover) {
             Some(Thinker::Door(d)) => &mut d.direction,
             Some(Thinker::Plat(p)) => {
-                plat_wait = Some(&mut p.wait);
+                // One that is stopped is not known as a lift.
+                plat_wait = (!p.stopped).then_some(&mut p.wait);
                 &mut p.count
             }
             Some(Thinker::Floor(f)) => &mut f.texture,
