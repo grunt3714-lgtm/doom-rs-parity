@@ -1,6 +1,6 @@
 //! How things move and what stops them (`p_map.c`): positions, steps, sliding
 //! along walls, using lines, and what a moving floor or ceiling does to the
-//! things in its sector. Attacks are not ported yet.
+//! things in its sector. Attacks are in `attack`.
 
 use crate::{
     fixed::{self, approx_distance, Fixed, FRACUNIT},

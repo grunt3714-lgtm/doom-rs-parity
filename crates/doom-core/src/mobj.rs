@@ -2,6 +2,7 @@
 //! are linked to it (`p_maputl.c`).
 
 use crate::{
+    attack::MELEERANGE,
     fixed::{self, approx_distance, Fixed, FRACBITS, FRACUNIT},
     game::{Game, GameMode, PlayerState, CF_NOMOMENTUM, SK_BABY, SK_NIGHTMARE, TICRATE},
     info::*,
@@ -119,6 +120,8 @@ impl Game {
             Action::BrainSpit => self.brain_spit(id),
             Action::SpawnSound => self.spawn_sound(id),
             Action::SpawnFly => self.spawn_fly(id),
+            Action::Explode => self.explode(id),
+            Action::BFGSpray => self.bfg_spray(id),
             other => Stop::unported(&format!("A_{other:?}")),
         }
     }
@@ -192,6 +195,100 @@ impl Game {
         th.momz = to_z.wrapping_sub(z).wrapping_div(tics);
         self.check_missile_spawn(id)?;
         Ok(id)
+    }
+
+    /// `P_SpawnPlayerMissile`: the player fires a missile, at a monster if one
+    /// is close to that direction.
+    pub(crate) fn spawn_player_missile(&mut self, kind: usize) -> Result<(), Stop> {
+        let source = self.player_mo();
+        let (angle, target) = self.aim_near(source)?;
+        let slope = target.map_or(0, |(_, slope)| slope);
+        let s = &self.thinkers[source];
+        let angle = if target.is_some() { angle } else { s.angle };
+        let (x, y, z) = (s.x, s.y, s.z.wrapping_add(32 * FRACUNIT));
+        let info = &self.defs.mobjinfo[kind];
+        let (seesound, speed) = (info.seesound, info.speed);
+
+        let id = self.spawn_mobj(x, y, z, kind);
+        if seesound != 0 {
+            self.start_sound(SoundOrigin::Thing(id), seesound);
+        }
+        let fine = (angle >> ANGLETOFINESHIFT) as usize;
+        let th = &mut self.thinkers[id];
+        th.target = Some(source);
+        th.angle = angle;
+        th.momx = fixed::mul(speed, finecosine(fine));
+        th.momy = fixed::mul(speed, FINESINE[fine]);
+        th.momz = fixed::mul(speed, slope);
+        self.check_missile_spawn(id)
+    }
+
+    /// Aims straight ahead, then a little to the left and to the right. The
+    /// last direction, and what is there.
+    pub(crate) fn aim_near(
+        &mut self,
+        mo: ThinkerId,
+    ) -> Result<(Angle, Option<(ThinkerId, Fixed)>), Stop> {
+        let ahead = self.thinkers[mo].angle;
+        let mut angle = ahead;
+        let mut target = None;
+        for turn in [0, 1 << 26, (1_u32 << 26).wrapping_neg()] {
+            angle = ahead.wrapping_add(turn);
+            target = self.aim_line_attack(Some(mo), angle, 16 * 64 * FRACUNIT)?;
+            if target.is_some() {
+                break;
+            }
+        }
+        Ok((angle, target))
+    }
+
+    /// The start of `P_SpawnPuff` and `P_SpawnBlood`.
+    fn spawn_splash(
+        &mut self,
+        (x, y, z): (Fixed, Fixed, Fixed),
+        kind: usize,
+        momz: Fixed,
+    ) -> ThinkerId {
+        let z = z.wrapping_add(self.random.p_sub_random() << 10);
+        let id = self.spawn_mobj(x, y, z, kind);
+        let sooner = self.random.p_random() & 3;
+        let th = &mut self.thinkers[id];
+        th.momz = momz;
+        th.tics = th.tics.wrapping_sub(sooner).max(1);
+        id
+    }
+
+    /// `P_SpawnPuff`: where something was hit from so far.
+    pub(crate) fn spawn_puff(
+        &mut self,
+        x: Fixed,
+        y: Fixed,
+        z: Fixed,
+        attackrange: Fixed,
+    ) -> Result<(), Stop> {
+        let id = self.spawn_splash((x, y, z), MT_PUFF, FRACUNIT);
+        // A fist makes no sparks. The chainsaw reaches a little further.
+        if attackrange == MELEERANGE {
+            self.set_mobj_state(id, S_PUFF3)?;
+        }
+        Ok(())
+    }
+
+    /// `P_SpawnBlood`: less of it for less damage.
+    pub(crate) fn spawn_blood(
+        &mut self,
+        x: Fixed,
+        y: Fixed,
+        z: Fixed,
+        damage: i32,
+    ) -> Result<(), Stop> {
+        let id = self.spawn_splash((x, y, z), MT_BLOOD, 2 * FRACUNIT);
+        match damage {
+            13.. => {}
+            9..=12 => _ = self.set_mobj_state(id, S_BLOOD2)?,
+            _ => _ = self.set_mobj_state(id, S_BLOOD3)?,
+        }
+        Ok(())
     }
 
     /// `P_XYMovement`
@@ -583,7 +680,7 @@ impl Game {
         if flags & MF_NOBLOCKMAP == 0 {
             let map = &mut self.level.blockmap;
             // Off the map there is no list.
-            let next = map.block_at(x, y).and_then(|b| map.links[b].replace(id));
+            let next = map.block_at(x, y).and_then(|b| map.links.get_mut(b)?.replace(id));
             if let Some(mobj) = self.thinkers.mobj_mut(id) {
                 mobj.bprev = None;
                 mobj.bnext = next;
@@ -631,8 +728,9 @@ impl Game {
                 }
                 None => {
                     let map = &mut self.level.blockmap;
-                    if let Some(block) = map.block_at(x, y) {
-                        map.links[block] = bnext;
+                    let block = map.block_at(x, y);
+                    if let Some(first) = block.and_then(|b| map.links.get_mut(b)) {
+                        *first = bnext;
                     }
                 }
             }

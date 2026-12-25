@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anims;
+mod attack;
 pub mod case;
 pub mod ceilings;
 pub mod defs;
