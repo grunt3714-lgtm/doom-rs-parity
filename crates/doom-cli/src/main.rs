@@ -31,6 +31,10 @@ fn main() {
             eprintln!("doom-rs: mode {m} is not implemented yet");
             exit(3);
         }
+        Err(Failure::Unported(what)) => {
+            eprintln!("doom-rs: {what} is not ported yet");
+            exit(3);
+        }
         Err(Failure::Bad(m)) => {
             eprintln!("doom-rs: {m}");
             exit(2);

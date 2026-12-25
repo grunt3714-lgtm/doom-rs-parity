@@ -3,14 +3,19 @@
 //! one player.
 
 use crate::{
+    anims::PicAnims,
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
     items::{AM_CLIP, NUMAMMO, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
+    pspr::{Psprite, NUMPSPRITES},
     random::Random,
+    spec::{Button, MAXBUTTONS},
+    stop::Stop,
     textures::{Flats, Textures},
     thinker::{ThinkerId, Thinkers},
+    tick::Demo,
     wad::Wad,
 };
 
@@ -51,6 +56,62 @@ impl GameMode {
     }
 }
 
+/// `gamestate_t`: what the screen shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameState {
+    Level,
+    Intermission,
+    Finale,
+    DemoScreen,
+}
+
+/// `gameaction_t`: what the next tic starts with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameAction {
+    Nothing,
+    LoadLevel,
+    Completed,
+    SaveGame,
+}
+
+// Bits of `TicCmd::buttons`.
+pub const BT_ATTACK: u8 = 1;
+pub const BT_USE: u8 = 2;
+pub const BT_CHANGE: u8 = 4;
+pub const BT_WEAPONMASK: u8 = 8 + 16 + 32;
+pub const BT_WEAPONSHIFT: u32 = 3;
+/// The other bits are no buttons, but one of the two below.
+pub const BT_SPECIAL: u8 = 128;
+pub const BT_SPECIALMASK: u8 = 3;
+pub const BTS_PAUSE: u8 = 1;
+pub const BTS_SAVEGAME: u8 = 2;
+
+/// `ticcmd_t`: what the player wants to do in a tic.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TicCmd {
+    pub forwardmove: i8,
+    pub sidemove: i8,
+    pub angleturn: i16,
+    pub buttons: u8,
+}
+
+// Bits of `Player::cheats`.
+pub const CF_NOCLIP: i32 = 1;
+pub const CF_GODMODE: i32 = 2;
+pub const CF_NOMOMENTUM: i32 = 4;
+
+// Places in `Player::powers`.
+pub const PW_INVULNERABILITY: usize = 0;
+pub const PW_STRENGTH: usize = 1;
+pub const PW_INVISIBILITY: usize = 2;
+pub const PW_IRONFEET: usize = 3;
+pub const PW_ALLMAP: usize = 4;
+pub const PW_INFRARED: usize = 5;
+pub const NUMPOWERS: usize = 6;
+
+/// Three key cards and three skull keys.
+pub const NUMCARDS: usize = 6;
+
 /// `playerstate_t`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PlayerState {
@@ -61,16 +122,26 @@ pub enum PlayerState {
     Reborn,
 }
 
-/// `player_t`, as far as starting a level needs it.
+/// `player_t`, as far as it is needed yet.
 #[derive(Debug, Clone, Default)]
 pub struct Player {
     /// The player's thing.
     pub mo: Option<ThinkerId>,
     pub state: PlayerState,
+    pub cmd: TicCmd,
     pub viewz: Fixed,
     pub viewheight: Fixed,
+    /// How fast `viewheight` goes back to normal.
+    pub deltaviewheight: Fixed,
+    /// How far the steps move the view and the weapon.
+    pub bob: Fixed,
     /// Kept between levels; within one the thing's health counts.
     pub health: i32,
+    pub armorpoints: i32,
+    pub armortype: i32,
+    /// Tics that are left, for most of them.
+    pub powers: [i32; NUMPOWERS],
+    pub cards: [bool; NUMCARDS],
     pub readyweapon: usize,
     pub pendingweapon: usize,
     pub weaponowned: [bool; NUMWEAPONS],
@@ -79,6 +150,7 @@ pub struct Player {
     /// Whether the buttons were down in the last tic.
     pub attackdown: bool,
     pub usedown: bool,
+    pub cheats: i32,
     pub refire: i32,
     pub killcount: i32,
     pub itemcount: i32,
@@ -86,8 +158,11 @@ pub struct Player {
     pub message: Option<String>,
     pub damagecount: i32,
     pub bonuscount: i32,
+    /// Who did the last damage.
+    pub attacker: Option<ThinkerId>,
     pub extralight: i32,
     pub fixedcolormap: i32,
+    pub psprites: [Psprite; NUMPSPRITES],
 }
 
 impl Player {
@@ -122,10 +197,20 @@ pub struct Game {
     pub defs: Defs,
     pub textures: Textures,
     pub flats: Flats,
+    pub anims: PicAnims,
     /// `-nomonsters`, `-fast` and `-respawn`
     pub nomonsters: bool,
     pub fast: bool,
     pub respawn: bool,
+
+    pub gamestate: GameState,
+    pub action: GameAction,
+    /// The demo that is played, if there is one.
+    pub demo: Option<Demo>,
+    pub gametic: i32,
+    pub paused: bool,
+    /// The player ran too fast (`turbodetected`).
+    pub turbodetected: bool,
 
     pub random: Random,
     pub skill: i32,
@@ -145,20 +230,36 @@ pub struct Game {
     pub total_secret: i32,
     /// The lines whose wall moves sideways (`linespeciallist`).
     pub scrolling_lines: Vec<usize>,
+    /// `buttonlist`: the switches that turn back.
+    pub buttons: [Option<Button>; MAXBUTTONS],
+    /// `onground`: whether the player stood when that last mattered.
+    pub onground: bool,
+    /// The line with the lowest ceiling where the last move was tried.
+    pub ceilingline: Option<usize>,
 }
 
 impl Game {
     /// Reads the game data. No level is loaded yet.
     pub fn new(wad: Wad) -> Result<Game, String> {
+        let defs = Defs::for_wad(&wad)?;
+        let textures = Textures::new(&wad)?;
+        let flats = Flats::new(&wad)?;
         Ok(Game {
             mode: GameMode::of(&wad),
-            defs: Defs::for_wad(&wad)?,
-            textures: Textures::new(&wad)?,
-            flats: Flats::new(&wad)?,
+            anims: PicAnims::new(&wad, &defs, &textures, flats)?,
+            defs,
+            textures,
+            flats,
             wad,
             nomonsters: false,
             fast: false,
             respawn: false,
+            gamestate: GameState::DemoScreen,
+            action: GameAction::Nothing,
+            demo: None,
+            gametic: 0,
+            paused: false,
+            turbodetected: false,
             random: Random::default(),
             skill: SK_BABY,
             episode: 0,
@@ -174,11 +275,14 @@ impl Game {
             total_items: 0,
             total_secret: 0,
             scrolling_lines: Vec::new(),
+            buttons: [None; MAXBUTTONS],
+            onground: false,
+            ceilingline: None,
         })
     }
 
     /// `G_InitNew`
-    pub fn init_new(&mut self, skill: i32, episode: i32, map: i32) -> Result<(), String> {
+    pub fn init_new(&mut self, skill: i32, episode: i32, map: i32) -> Result<(), Stop> {
         let skill = skill.min(SK_NIGHTMARE);
         let episode = match self.mode {
             GameMode::Shareware => 1,
@@ -191,6 +295,7 @@ impl Game {
             GameMode::Commercial => map.max(1),
             _ => map.clamp(1, 9),
         };
+        self.demo = None;
         self.random.clear();
         self.respawn_monsters = skill == SK_NIGHTMARE || self.respawn;
         self.set_monster_speed(skill);
@@ -233,9 +338,11 @@ impl Game {
     }
 
     /// `G_DoLoadLevel` and `P_SetupLevel`: starts the level `map`.
-    pub fn load_level(&mut self) -> Result<(), String> {
+    pub fn load_level(&mut self) -> Result<(), Stop> {
         let sky = self.defs.strings.get("F_SKY1");
         self.sky_flat = self.flats.num_for_name(&self.wad, sky)?;
+        self.gamestate = GameState::Level;
+        self.turbodetected = false;
         if self.player.state == PlayerState::Dead {
             self.player.state = PlayerState::Reborn;
         }
@@ -257,11 +364,24 @@ impl Game {
         let lump = self.wad.get_num_for_name(&name)?;
         self.level = Level::load(&self.wad, &self.textures, self.flats, lump)?;
         self.load_things(lump + 1)?;
-        self.spawn_specials()
+        self.spawn_specials()?;
+        self.action = GameAction::Nothing;
+        self.paused = false;
+        Ok(())
+    }
+
+    /// `G_ExitLevel`
+    pub fn exit_level(&mut self) {
+        self.action = GameAction::Completed;
+    }
+
+    /// The player's thing. There is one in every level.
+    pub(crate) fn player_mo(&self) -> ThinkerId {
+        self.player.mo.expect("the level has a player")
     }
 
     /// `P_LoadThings`
-    fn load_things(&mut self, lump: usize) -> Result<(), String> {
+    fn load_things(&mut self, lump: usize) -> Result<(), Stop> {
         self.player.mo = None;
         for thing in level::load_things(&self.wad, lump)? {
             // The monsters of DOOM II. In DOOM the first of them ends the
@@ -273,14 +393,14 @@ impl Game {
             self.spawn_map_thing(thing)?;
         }
         if self.player.mo.is_none() {
-            return Err("P_LoadThings: Player 1 start missing".into());
+            return Err("P_LoadThings: Player 1 start missing".to_string().into());
         }
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{info::*, level::MapThing, spec::Strobe, thinker::Thinker, wad::tests::build};
 
@@ -289,7 +409,7 @@ mod tests {
     }
 
     /// E1M1 is one square room, 256 wide, from (0, 0), with this special.
-    fn room(special: i16, things: &[&[i16]]) -> Game {
+    pub(crate) fn room(special: i16, things: &[&[i16]]) -> Game {
         let mut texture = [1i32, 8].map(i32::to_le_bytes).concat();
         texture.extend(b"SKY1\0\0\0\0");
         texture.extend(shorts(&[&[0, 0, 1, 1, 0, 0, 0]]));
@@ -322,7 +442,7 @@ mod tests {
         Game::new(Wad::new(build(b"IWAD", &lumps)).unwrap()).unwrap()
     }
 
-    const PLAYER: &[i16] = &[64, 64, 90, 1, 7];
+    pub(crate) const PLAYER: &[i16] = &[64, 64, 90, 1, 7];
 
     #[test]
     fn a_level_starts_with_its_things_linked() {

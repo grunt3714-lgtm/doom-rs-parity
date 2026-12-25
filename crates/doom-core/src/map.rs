@@ -1,7 +1,7 @@
 //! Mode `map`: a level as it is when it starts (`probe_map` in
 //! `ref/headless/main.c`).
 
-use crate::{case::Case, fnv, game::Game, wad::Wad, Failure, LoadWad};
+use crate::{case::Case, fnv, game::Game, stop::Stop, wad::Wad, Failure, LoadWad};
 use std::fmt::{self, Write};
 
 pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
@@ -13,13 +13,14 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
     // From here on an error is one that stops the original, too.
     let end = match probe_all(wad, case, &mut out) {
         Ok(()) => "END ok\n",
+        Err(Stop::Unported(what)) => return Err(Failure::Unported(what)),
         Err(_) => "END error\n",
     };
     out.push_str(end);
     Ok(out)
 }
 
-fn probe_all(wad: Wad, case: &Case, out: &mut String) -> Result<(), String> {
+fn probe_all(wad: Wad, case: &Case, out: &mut String) -> Result<(), Stop> {
     let mut game = Game::new(wad)?;
     for line in &case.lines {
         let Some(numbers) = line.strip_prefix("map ") else {
