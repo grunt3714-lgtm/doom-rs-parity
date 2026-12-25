@@ -8,6 +8,8 @@ pub mod case;
 pub mod fixed;
 pub mod fnv;
 mod math;
+mod opl;
+pub mod opl3;
 pub mod random;
 pub mod tables;
 
@@ -36,7 +38,7 @@ pub fn run(mode: &str, case: &Case, _wad: LoadWad) -> Result<String, Failure> {
         "map" => Err(Failure::NotImplemented("map")),
         "view" => Err(Failure::NotImplemented("view")),
         "mus" => Err(Failure::NotImplemented("mus")),
-        "opl" => Err(Failure::NotImplemented("opl")),
+        "opl" => opl::run(case),
         "snd" => Err(Failure::NotImplemented("snd")),
         "sim" => Err(Failure::NotImplemented("sim")),
         "video" => Err(Failure::NotImplemented("video")),
