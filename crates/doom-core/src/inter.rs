@@ -372,7 +372,8 @@ impl Game {
         }
 
         // The chainsaw does not push, so that the victim stays in reach.
-        let saw = culprit.is_some_and(|(_, player)| player) && self.player.readyweapon == WP_CHAINSAW;
+        let by_player = culprit.is_some_and(|(_, player)| player);
+        let saw = by_player && self.player.readyweapon == WP_CHAINSAW;
         if let Some((x, y, z)) = from.filter(|_| mobj.flags & MF_NOCLIP == 0 && !saw) {
             let mut angle = point_to_angle2(x, y, mobj.x, mobj.y);
             let mass = self.defs.mobjinfo[mobj.kind].mass;
@@ -438,7 +439,8 @@ impl Game {
         let Some((culprit, _)) = culprit else {
             return Ok(());
         };
-        if (mobj.threshold == 0 || kind == MT_VILE) && source != Some(target) && culprit != MT_VILE {
+        let free = mobj.threshold == 0 || kind == MT_VILE;
+        if free && source != Some(target) && culprit != MT_VILE {
             // From now on it is after the one who did it.
             mobj.target = source;
             mobj.threshold = BASETHRESHOLD;

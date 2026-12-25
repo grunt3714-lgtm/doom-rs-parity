@@ -87,8 +87,10 @@ impl Game {
             edge.wrapping_sub(origin).wrapping_add(margin) >> MAPBLOCKSHIFT
         };
         let bbox = &self.mv.bbox;
-        let columns = block(bbox[BOXLEFT], map.orgx, -margin)..=block(bbox[BOXRIGHT], map.orgx, margin);
-        let rows = block(bbox[BOXBOTTOM], map.orgy, -margin)..=block(bbox[BOXTOP], map.orgy, margin);
+        let (left, right) = (bbox[BOXLEFT], bbox[BOXRIGHT]);
+        let (bottom, top) = (bbox[BOXBOTTOM], bbox[BOXTOP]);
+        let columns = block(left, map.orgx, -margin)..=block(right, map.orgx, margin);
+        let rows = block(bottom, map.orgy, -margin)..=block(top, map.orgy, margin);
         columns.flat_map(move |x| rows.clone().map(move |y| (x, y)))
     }
 
@@ -210,8 +212,9 @@ impl Game {
             }
             let shooter = mobj.target;
             if let Some(from) = shooter.and_then(|t| self.thinkers.mobj(t)) {
+                let nobles = [MT_KNIGHT, MT_BRUISER];
                 let same = from.kind == kind
-                    || matches!((from.kind, kind), (MT_KNIGHT, MT_BRUISER) | (MT_BRUISER, MT_KNIGHT));
+                    || (nobles.contains(&from.kind) && nobles.contains(&kind));
                 if same {
                     if shooter == Some(other) {
                         return Ok(true);

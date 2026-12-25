@@ -175,6 +175,9 @@ pub struct Player {
     pub bonuscount: i32,
     /// Who did the last damage.
     pub attacker: Option<ThinkerId>,
+    /// Where that was when it was removed. The original still looks there: at
+    /// memory that is free by then, but mostly unchanged.
+    pub attacker_at: Option<(Fixed, Fixed)>,
     pub extralight: i32,
     pub fixedcolormap: i32,
     /// The weapon and its flash.

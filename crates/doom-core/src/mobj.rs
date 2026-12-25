@@ -431,6 +431,9 @@ impl Game {
     /// `P_RemoveMobj`. Things come back in deathmatch only, so they are not
     /// remembered.
     pub(crate) fn remove_mobj(&mut self, id: ThinkerId) {
+        if self.player.attacker == Some(id) {
+            self.player.attacker_at = self.thinkers.mobj(id).map(|m| (m.x, m.y));
+        }
         self.unset_thing_position(id);
         self.stop_sound(SoundOrigin::Thing(id));
         self.thinkers.remove(id);
