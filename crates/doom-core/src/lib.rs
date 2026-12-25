@@ -5,14 +5,20 @@
 #![forbid(unsafe_code)]
 
 pub mod case;
+pub mod defs;
+pub mod deh;
 pub mod fixed;
 pub mod fnv;
+pub mod info;
+pub mod items;
 mod math;
 mod mus;
 pub mod mus2mid;
 mod opl;
 pub mod opl3;
 pub mod random;
+pub mod sounds;
+pub mod strings;
 pub mod tables;
 pub mod wad;
 
@@ -36,7 +42,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
     match mode {
         "math" => math::run(case),
         "wad" => wad::run(case, load),
-        "tables" => Err(Failure::NotImplemented("tables")),
+        "tables" => defs::run(case, load),
         "gfx" => Err(Failure::NotImplemented("gfx")),
         "map" => Err(Failure::NotImplemented("map")),
         "view" => Err(Failure::NotImplemented("view")),
