@@ -5,7 +5,11 @@
 #![forbid(unsafe_code)]
 
 pub mod case;
+pub mod fixed;
 pub mod fnv;
+mod math;
+pub mod random;
+pub mod tables;
 
 use case::Case;
 
@@ -22,10 +26,10 @@ pub enum Failure {
 pub type LoadWad<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
 
 /// Run one case in one mode and return the text that `refdoom` writes for it.
-pub fn run(mode: &str, _case: &Case, _wad: LoadWad) -> Result<String, Failure> {
+pub fn run(mode: &str, case: &Case, _wad: LoadWad) -> Result<String, Failure> {
     // Each port task fills in one or more arms.
     match mode {
-        "math" => Err(Failure::NotImplemented("math")),
+        "math" => math::run(case),
         "wad" => Err(Failure::NotImplemented("wad")),
         "tables" => Err(Failure::NotImplemented("tables")),
         "gfx" => Err(Failure::NotImplemented("gfx")),
