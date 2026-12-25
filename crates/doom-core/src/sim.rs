@@ -6,6 +6,7 @@ use crate::{
     fixed::{self, FRACUNIT},
     fnv,
     game::{Game, GameState},
+    input::{Input, KeyEvent},
     info::{MF_SHOOTABLE, NUMMOBJTYPES},
     mobj::ONFLOORZ,
     render::Renderer,
@@ -39,7 +40,11 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
 /// The directives of a case, as far as they are ported.
 pub(crate) struct Script {
     pub tics: i32,
-    pub demo: Vec<u8>,
+    /// The demo that is played, if the case has one.
+    pub demo: Option<Vec<u8>>,
+    /// The arguments of the original.
+    pub args: Vec<String>,
+    pub keys: Vec<KeyEvent>,
     /// What is done before a tic. Exits come before everything else.
     pub acts: Vec<(i32, Act)>,
 }
@@ -67,6 +72,8 @@ impl Script {
     pub fn parse(case: &Case) -> Result<Script, Failure> {
         let mut tics = 350;
         let mut demo = None;
+        let mut args = Vec::new();
+        let mut keys = Vec::new();
         let mut acts = Vec::new();
         for line in &case.lines {
             let bad = || Failure::Bad(format!("bad line: {line}"));
@@ -85,14 +92,34 @@ impl Script {
                 }
                 ("kill", &[tic, ..]) => acts.push((tic, Act::Kill)),
                 ("exit", &[tic, secret, ..]) => acts.push((tic, Act::Exit(secret != 0))),
-                ("args" | "key" | "mouse", _) => return Err(Failure::Unported(word.into())),
+                ("args", _) => args.extend(rest.split_whitespace().map(str::to_owned)),
+                ("key", &[tic, down, code, ..]) => keys.push(KeyEvent {
+                    tic,
+                    code,
+                    down: down != 0,
+                }),
+                ("mouse", _) => return Err(Failure::Unported(word.into())),
                 _ => {}
             }
         }
-        // Then the game starts with its title.
-        let demo = demo.ok_or_else(|| Failure::Unported("a case without a demo".into()))?;
         acts.sort_by_key(|(_, act)| !matches!(act, Act::Exit(_)));
-        Ok(Script { tics, demo, acts })
+        Ok(Script {
+            tics,
+            demo,
+            args,
+            keys,
+            acts,
+        })
+    }
+
+    /// Starts the game that the case is about.
+    pub fn start(&self, game: &mut Game) -> Result<(), Stop> {
+        game.input = Input::new(self.keys.clone());
+        match &self.demo {
+            Some(_) if !self.args.is_empty() => Stop::unported("a demo with other arguments"),
+            Some(demo) => game.play_demo(demo.clone()),
+            None => game.start(&self.args),
+        }
     }
 }
 
@@ -104,7 +131,7 @@ fn hex(text: &str) -> Option<Vec<u8>> {
 fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
     let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
-    game.play_demo(script.demo)?;
+    script.start(&mut game)?;
     run_tics(&mut game, &mut renderer, script.tics, &script.acts, out)
         .map_err(|stop| game.ending(stop))
 }

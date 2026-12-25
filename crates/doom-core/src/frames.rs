@@ -34,7 +34,7 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
 fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
     let mut display = Display::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
-    game.play_demo(script.demo.clone())?;
+    script.start(&mut game)?;
     run_frames(&mut game, &mut display, &script, out).map_err(|stop| game.ending(stop))
 }
 

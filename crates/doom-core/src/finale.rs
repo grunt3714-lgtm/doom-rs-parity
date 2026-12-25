@@ -1,10 +1,12 @@
 //! The story after some levels (`F_TextWrite` in `f_finale.c`). The pictures
-//! after it are not ported yet.
+//! after it are not ported yet, but the cast of monsters is, in `cast`.
 
 use crate::{
+    cast,
     game::{Game, GameMode},
     intermission::{FinaleStage, TEXTSPEED},
     messages::Font,
+    render::Renderer,
     stop::Stop,
     strings::*,
     video::{self, WIDTH},
@@ -30,11 +32,16 @@ pub(crate) fn story(game: &Game) -> Option<(&'static str, &'static str)> {
 }
 
 /// `F_Drawer`
-pub(crate) fn draw(game: &Game, font: &Font, screen: &mut [u8]) -> Result<(), Stop> {
+pub(crate) fn draw(
+    game: &Game,
+    font: &Font,
+    renderer: &Renderer,
+    screen: &mut [u8],
+) -> Result<(), Stop> {
     match game.finale_stage {
         FinaleStage::Text => {}
         FinaleStage::ArtScreen => return Stop::unported("F_ArtScreenDrawer"),
-        FinaleStage::Cast => return Stop::unported("F_CastDrawer"),
+        FinaleStage::Cast => return Ok(cast::draw(game, font, renderer, screen)?),
     }
     let Some((flat, text)) = story(game) else {
         return Stop::unported("a story after this level");

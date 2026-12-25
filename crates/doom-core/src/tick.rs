@@ -103,6 +103,7 @@ impl Game {
 
     /// `G_Ticker`: one tic of the game.
     pub fn ticker(&mut self) -> Result<(), Stop> {
+        let command = self.build_command()?;
         if self.player.state == PlayerState::Reborn {
             // `G_DoReborn`: the level starts from scratch.
             self.action = GameAction::LoadLevel;
@@ -118,12 +119,12 @@ impl Game {
             }
         }
 
-        // Without a demo the keyboard and the mouse make the command.
-        let Some(demo) = &mut self.demo else {
-            return Stop::unported("G_BuildTiccmd");
+        // Without a demo the keys make the command.
+        self.player.cmd = match &mut self.demo {
+            // `G_CheckDemoStatus`
+            Some(demo) => demo.read().ok_or(Stop::Quit)?,
+            None => command,
         };
-        // `G_CheckDemoStatus`
-        self.player.cmd = demo.read().ok_or(Stop::Quit)?;
         if self.player.cmd.forwardmove > TURBOTHRESHOLD {
             self.turbodetected = true;
         }

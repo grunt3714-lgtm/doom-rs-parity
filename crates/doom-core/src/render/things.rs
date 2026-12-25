@@ -16,6 +16,7 @@ use crate::{
     sprites::SpriteFrame,
     tables::{finecosine, ANG45, ANGLETOFINESHIFT, FINESINE},
     video::{Patch, HEIGHT, WIDTH},
+    wad::Wad,
 };
 
 /// Things after this many in a frame are not drawn.
@@ -91,6 +92,18 @@ impl Renderer {
             .ok_or_else(|| format!("R_ProjectSprite: invalid sprite number {sprite}"))?
             .get((frame & FF_FRAMEMASK) as usize)
             .ok_or_else(|| format!("R_ProjectSprite: invalid sprite frame {sprite} : {frame}"))
+    }
+
+    /// The picture of a sprite's frame from the front, and whether to mirror it.
+    pub(crate) fn front_picture<'a>(
+        &self,
+        wad: &'a Wad,
+        sprite: i32,
+        frame: i32,
+    ) -> Result<(Patch<'a>, bool), String> {
+        let frame = self.sprite_frame(sprite, frame)?;
+        let lump = wad.lump(self.sprites.first_lump + frame.lump[0])?;
+        Ok((Patch::new(lump), frame.flip[0]))
     }
 
     /// The columns of a picture whose origin is `tx` to the right of the

@@ -4,10 +4,12 @@
 
 use crate::{
     anims::PicAnims,
+    cast::Cast,
     ceilings::MAXCEILINGS,
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
+    input::Input,
     intermission::{FinaleStage, Intermission},
     items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
@@ -236,6 +238,7 @@ pub struct Game {
     pub action: GameAction,
     /// The demo that is played, if there is one.
     pub demo: Option<Demo>,
+    pub input: Input,
     pub gametic: i32,
     pub paused: bool,
     /// The player ran too fast (`turbodetected`).
@@ -299,6 +302,7 @@ pub struct Game {
     /// What the end of an episode shows, and `finalecount`: for how long.
     pub finale_stage: FinaleStage,
     pub finalecount: i32,
+    pub cast: Cast,
 
     pub status: Status,
     pub messages: Messages,
@@ -328,6 +332,7 @@ impl Game {
             gamestate: GameState::DemoScreen,
             action: GameAction::Nothing,
             demo: None,
+            input: Input::default(),
             gametic: 0,
             paused: false,
             turbodetected: false,
@@ -365,6 +370,7 @@ impl Game {
             intermission: None,
             finale_stage: FinaleStage::Text,
             finalecount: 0,
+            cast: Cast::default(),
             status: Status::default(),
             messages: Messages::default(),
             force_wipe: false,
@@ -457,6 +463,7 @@ impl Game {
         self.load_things(lump + 1)?;
         self.spawn_specials()?;
         self.action = GameAction::Nothing;
+        self.input.release();
         self.paused = false;
         Ok(())
     }

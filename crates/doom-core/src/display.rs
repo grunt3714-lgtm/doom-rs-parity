@@ -118,7 +118,9 @@ impl Display {
         match state {
             GameState::Level => self.draw_level(game, wipe)?,
             GameState::Intermission => stats_screen::draw(game, &mut self.screen)?,
-            GameState::Finale => finale::draw(game, &self.font, &mut self.screen)?,
+            GameState::Finale => {
+                finale::draw(game, &self.font, &self.renderer, &mut self.screen)?;
+            },
             GameState::DemoScreen => return Stop::unported("D_PageDrawer"),
         }
         if state != GameState::Level && self.old_state != Some(state) {
