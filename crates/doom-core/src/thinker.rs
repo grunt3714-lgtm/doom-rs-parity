@@ -12,8 +12,7 @@ use std::{
     ops::{Bound, Index, IndexMut},
 };
 
-/// Names a thinker. Numbers are not used again within a level, so the id of a
-/// removed thinker finds nothing.
+/// Names a thinker. Numbers are not used again within a level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ThinkerId(u32);
 
@@ -38,6 +37,11 @@ pub enum Thinker {
 pub struct Thinkers {
     list: BTreeMap<ThinkerId, Thinker>,
     next: u32,
+    /// The things that were removed, as they were then. Others still point to
+    /// them: a monster to its victim, a missile to who fired it, a dead player
+    /// to the killer. The original goes on reading them there, in memory that
+    /// is free but almost always unchanged.
+    gone: BTreeMap<ThinkerId, Box<Mobj>>,
 }
 
 impl Thinkers {
@@ -52,7 +56,9 @@ impl Thinkers {
     /// `P_RemoveThinker`. For a thing use `Game::remove_mobj`.
     pub fn remove(&mut self, id: ThinkerId) {
         if let Some(thinker) = self.list.get_mut(&id) {
-            *thinker = Thinker::Removed;
+            if let Thinker::Mobj(mobj) = std::mem::replace(thinker, Thinker::Removed) {
+                self.gone.insert(id, mobj);
+            }
         }
     }
 
@@ -87,6 +93,7 @@ impl Thinkers {
         })
     }
 
+    /// A thing, unless it was removed.
     pub fn mobj(&self, id: ThinkerId) -> Option<&Mobj> {
         match self.list.get(&id) {
             Some(Thinker::Mobj(m)) => Some(m),
@@ -102,18 +109,21 @@ impl Thinkers {
     }
 }
 
-/// A thing that is known to be there.
+/// A thing, or what is left of it if it was removed.
 impl Index<ThinkerId> for Thinkers {
     type Output = Mobj;
 
     fn index(&self, id: ThinkerId) -> &Mobj {
-        self.mobj(id).expect("the thing is there")
+        self.mobj(id).or_else(|| self.gone.get(&id).map(|m| &**m)).expect("it is a thing")
     }
 }
 
 impl IndexMut<ThinkerId> for Thinkers {
     fn index_mut(&mut self, id: ThinkerId) -> &mut Mobj {
-        self.mobj_mut(id).expect("the thing is there")
+        match self.list.get_mut(&id) {
+            Some(Thinker::Mobj(m)) => m,
+            _ => self.gone.get_mut(&id).expect("it is a thing"),
+        }
     }
 }
 
@@ -128,6 +138,9 @@ mod tests {
         t.remove(ids[1]);
         assert_eq!((t.iter().count(), t.mobjs().count()), (3, 2));
         assert!(t.mobj(ids[1]).is_none());
+        // Who still knows it finds it as it was.
+        t[ids[1]].health = 7;
+        assert_eq!(t[ids[1]].health, 7);
         assert_eq!((t.first(), t.after(ids[0])), (Some(ids[0]), Some(ids[1])));
         t.free(ids[1]);
         assert_eq!((t.after(ids[1]), t.after(ids[2])), (Some(ids[2]), None));

@@ -5,7 +5,7 @@ use crate::{
     game::*,
     info::*,
     items::*,
-    mobj::VIEWHEIGHT,
+    mobj::{Mobj, VIEWHEIGHT},
     stop::Stop,
     tables::{
         finecosine, point_to_angle2, Angle, ANG180, ANG90, ANGLETOFINESHIFT, FINEANGLES, FINEMASK,
@@ -117,11 +117,8 @@ impl Game {
         let id = self.player_mo();
         let attacker = self.player.attacker.filter(|&a| a != id);
         let mut fades = true;
-        let killer = attacker.and_then(|a| match self.thinkers.mobj(a) {
-            Some(killer) => Some((killer.x, killer.y)),
-            None => self.player.attacker_at,
-        });
-        if let Some((x, y)) = killer {
+        if let Some(killer) = attacker {
+            let Mobj { x, y, .. } = self.thinkers[killer];
             let mo = &mut self.thinkers[id];
             let angle = point_to_angle2(mo.x, mo.y, x, y);
             let delta = angle.wrapping_sub(mo.angle);

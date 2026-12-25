@@ -306,13 +306,11 @@ impl Game {
         let angle = self.scattered(18);
         let target = self.aim_line_attack(Some(mo), angle, reach)?;
         let slope = target.map_or(0, |(_, slope)| slope);
-        let place = |game: &Game, id: ThinkerId| game.thinkers.mobj(id).map(|m| (m.x, m.y));
-        let before = target.and_then(|(id, _)| place(self, id));
         self.line_attack(mo, angle, reach, slope, damage)?;
         // It may have moved when it was hit.
-        let after = target.and_then(|(id, _)| place(self, id)).or(before);
         let mo = &self.thinkers[mo];
-        Ok(after.map(|(x, y)| point_to_angle2(mo.x, mo.y, x, y)))
+        let hit = target.map(|(id, _)| &self.thinkers[id]);
+        Ok(hit.map(|hit| point_to_angle2(mo.x, mo.y, hit.x, hit.y)))
     }
 
     /// `A_Punch`

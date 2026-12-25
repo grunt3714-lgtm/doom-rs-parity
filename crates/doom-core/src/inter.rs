@@ -354,9 +354,9 @@ impl Game {
         source: Option<ThinkerId>,
         mut damage: i32,
     ) -> Result<(), Stop> {
-        let from = inflictor.and_then(|i| self.thinkers.mobj(i));
+        let from = inflictor.map(|i| &self.thinkers[i]);
         let from = from.map(|i| (i.x, i.y, i.z));
-        let culprit = source.and_then(|s| self.thinkers.mobj(s));
+        let culprit = source.map(|s| &self.thinkers[s]);
         let culprit = culprit.map(|s| (s.kind, s.player));
 
         let mobj = &mut self.thinkers[target];

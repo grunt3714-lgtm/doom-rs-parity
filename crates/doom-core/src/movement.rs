@@ -38,6 +38,8 @@ const LINE_SIZE: u32 = 0x3e;
 /// another changes them for both.
 #[derive(Debug, Clone, Default)]
 pub struct Move {
+    /// `tmthing`: what wants to go there.
+    pub thing: Option<ThinkerId>,
     /// `tmx` and `tmy`: where the thing wants to go.
     pub x: Fixed,
     pub y: Fixed,
@@ -66,6 +68,7 @@ impl Game {
         let subsector = self.level.point_in_subsector(x, y);
         let sector = &self.level.sectors[self.level.subsectors[subsector].sector];
         let mv = &mut self.mv;
+        mv.thing = Some(thing);
         (mv.x, mv.y) = (x, y);
         mv.bbox[BOXTOP] = y.wrapping_add(radius);
         mv.bbox[BOXBOTTOM] = y.wrapping_sub(radius);
@@ -191,17 +194,20 @@ impl Game {
             return Ok(true);
         }
         let mobj = &self.thinkers[thing];
-        let info = &self.defs.mobjinfo[mobj.kind];
-        let (damage, spawnstate) = (info.damage, info.spawnstate);
+        let damage = self.defs.mobjinfo[mobj.kind].damage;
 
         // A flying skull hits it.
         if mobj.flags & MF_SKULLFLY != 0 {
             let damage = (self.random.p_random() % 8 + 1).wrapping_mul(damage);
             self.damage_mobj(other, Some(thing), Some(thing), damage)?;
-            let mobj = &mut self.thinkers[thing];
+            // A monster that wakes up from this moves at once. Then it is the
+            // one that stops here, and the skull does so in the next tic.
+            let stopped = self.mv.thing.unwrap_or(thing);
+            let mobj = &mut self.thinkers[stopped];
             mobj.flags &= !MF_SKULLFLY;
             (mobj.momx, mobj.momy, mobj.momz) = (0, 0, 0);
-            self.set_mobj_state(thing, spawnstate)?;
+            let spawnstate = self.defs.mobjinfo[mobj.kind].spawnstate;
+            self.set_mobj_state(stopped, spawnstate)?;
             return Ok(false);
         }
 
@@ -211,7 +217,7 @@ impl Game {
                 return Ok(true);
             }
             let shooter = mobj.target;
-            if let Some(from) = shooter.and_then(|t| self.thinkers.mobj(t)) {
+            if let Some(from) = shooter.map(|t| &self.thinkers[t]) {
                 let nobles = [MT_KNIGHT, MT_BRUISER];
                 let same = from.kind == kind
                     || (nobles.contains(&from.kind) && nobles.contains(&kind));

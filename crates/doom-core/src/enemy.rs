@@ -1,23 +1,45 @@
-//! Monsters (`p_enemy.c`): so far only what happens in games without them,
-//! too. The eye of the last boss looks for the player and hears shots, and the
-//! player and barrels are hurt, die and explode. Monsters that see the player stop the program, as
-//! what they do then is not ported yet.
+//! How monsters notice the player, and how they get to their target
+//! (`p_enemy.c`). What they do to it is in `monsters`, and the bosses are in
+//! `bosses`.
 
 use crate::{
     attack::MELEERANGE,
-    fixed::approx_distance,
-    game::{Game, GameMode, SK_EASY},
+    fixed::{approx_distance, Fixed, FRACBITS, FRACUNIT},
+    game::{Game, SK_NIGHTMARE},
     info::*,
     level::{ML_SOUNDBLOCK, ML_TWOSIDED},
+    mobj::FLOATSPEED,
     sounds::*,
     stop::Stop,
-    tables::{point_to_angle2, ANG270, ANG90},
+    tables::{point_to_angle2, ANG270, ANG45, ANG90},
     thinker::ThinkerId,
     unported::SoundOrigin,
 };
 
-/// The room in `braintargets`.
-const MAXBRAINTARGETS: usize = 32;
+// `dirtype_t`: where a monster goes, in steps of 45 degrees.
+const DI_EAST: i32 = 0;
+const DI_NORTHEAST: i32 = 1;
+const DI_NORTH: i32 = 2;
+const DI_NORTHWEST: i32 = 3;
+const DI_WEST: i32 = 4;
+const DI_SOUTHWEST: i32 = 5;
+const DI_SOUTH: i32 = 6;
+const DI_SOUTHEAST: i32 = 7;
+/// It stands.
+pub(crate) const DI_NODIR: i32 = 8;
+
+/// `xspeed` and `yspeed`: a step of one unit in each direction.
+const XSPEED: [Fixed; 8] = [FRACUNIT, 47000, 0, -47000, -FRACUNIT, -47000, 0, 47000];
+const YSPEED: [Fixed; 8] = [0, 47000, FRACUNIT, 47000, 0, -47000, -FRACUNIT, -47000];
+
+/// `opposite`
+fn opposite(dir: i32) -> i32 {
+    if dir == DI_NODIR {
+        DI_NODIR
+    } else {
+        (dir + 4) & 7
+    }
+}
 
 impl Game {
     /// `P_NoiseAlert`: `target` can be heard at the place of `emitter`, and
@@ -58,12 +80,6 @@ impl Game {
         }
     }
 
-    /// `A_Explode`: a rocket or a barrel. `target` is who fired it or who hit
-    /// it before.
-    pub(crate) fn explode(&mut self, thing: ThinkerId) -> Result<(), Stop> {
-        self.radius_attack(thing, self.thinkers[thing].target, 128)
-    }
-
     /// `A_Look`: stay until the player is seen or heard.
     pub(crate) fn look(&mut self, actor: ThinkerId) -> Result<(), Stop> {
         let a = &mut self.thinkers[actor];
@@ -72,7 +88,7 @@ impl Game {
         let sector = self.level.subsectors[a.subsector].sector;
         let heard = self.level.sectors[sector]
             .soundtarget
-            .filter(|&t| self.thinkers.mobj(t).is_some_and(|t| t.flags & MF_SHOOTABLE != 0));
+            .filter(|&t| self.thinkers[t].flags & MF_SHOOTABLE != 0);
         if heard.is_some() {
             self.thinkers[actor].target = heard;
         }
@@ -102,137 +118,6 @@ impl Game {
             self.start_sound(origin, sound);
         }
         self.set_mobj_state(actor, seestate)?;
-        Ok(())
-    }
-
-    /// `A_Pain`
-    pub(crate) fn pain(&mut self, actor: ThinkerId) -> Result<(), Stop> {
-        let sound = self.defs.mobjinfo[self.thinkers[actor].kind].painsound;
-        if sound != 0 {
-            self.start_sound(SoundOrigin::Thing(actor), sound);
-        }
-        Ok(())
-    }
-
-    /// `A_PlayerScream`: DOOM II has another one for a hard death.
-    pub(crate) fn player_scream(&mut self, mo: ThinkerId) -> Result<(), Stop> {
-        let hard = self.mode == GameMode::Commercial && self.thinkers[mo].health < -50;
-        let sound = if hard { SFX_PDIEHI } else { SFX_PLDETH };
-        self.start_sound(SoundOrigin::Thing(mo), sound);
-        Ok(())
-    }
-
-    /// `A_XScream`: torn to pieces.
-    pub(crate) fn xscream(&mut self, actor: ThinkerId) -> Result<(), Stop> {
-        self.start_sound(SoundOrigin::Thing(actor), SFX_SLOP);
-        Ok(())
-    }
-
-    /// `A_Scream`
-    pub(crate) fn scream(&mut self, actor: ThinkerId) -> Result<(), Stop> {
-        let kind = self.thinkers[actor].kind;
-        let sound = match self.defs.mobjinfo[kind].deathsound {
-            0 => return Ok(()),
-            SFX_PODTH1..=SFX_PODTH3 => SFX_PODTH1 + self.random.p_random() % 3,
-            SFX_BGDTH1..=SFX_BGDTH2 => SFX_BGDTH1 + self.random.p_random() % 2,
-            sound => sound,
-        };
-        let origin = match kind {
-            MT_SPIDER | MT_CYBORG => SoundOrigin::Nowhere,
-            _ => SoundOrigin::Thing(actor),
-        };
-        self.start_sound(origin, sound);
-        Ok(())
-    }
-
-    /// `A_Fall`: one can walk over it now.
-    pub(crate) fn fall(&mut self, actor: ThinkerId) -> Result<(), Stop> {
-        self.thinkers[actor].flags &= !MF_SOLID;
-        Ok(())
-    }
-
-    /// `A_BrainAwake`: finds the places where cubes can go.
-    pub(crate) fn brain_awake(&mut self) -> Result<(), Stop> {
-        self.braintargeton = 0;
-        self.braintargets = self
-            .thinkers
-            .iter()
-            .filter(|(id, _)| {
-                let mobj = self.thinkers.mobj(*id);
-                mobj.is_some_and(|m| m.kind == MT_BOSSTARGET)
-            })
-            .map(|(id, _)| id)
-            .collect();
-        if self.braintargets.len() > MAXBRAINTARGETS {
-            return Stop::unported("A_BrainAwake with more than 32 targets");
-        }
-        self.start_sound(SoundOrigin::Nowhere, SFX_BOSSIT);
-        Ok(())
-    }
-
-    /// `A_BrainSpit`: sends a cube to the next place.
-    pub(crate) fn brain_spit(&mut self, mo: ThinkerId) -> Result<(), Stop> {
-        self.brain_easy = !self.brain_easy;
-        if self.skill <= SK_EASY && !self.brain_easy {
-            return Ok(());
-        }
-        let Some(&target) = self.braintargets.get(self.braintargeton) else {
-            let message = "A_BrainSpit: numbraintargets was 0 (vanilla crashes here)";
-            return Err(message.to_string().into());
-        };
-        self.braintargeton = (self.braintargeton + 1) % self.braintargets.len();
-
-        let cube = self.spawn_missile(mo, target, MT_SPAWNSHOT)?;
-        let distance = self.thinkers[target].y.wrapping_sub(self.thinkers[mo].y);
-        let c = &mut self.thinkers[cube];
-        c.target = Some(target);
-        let tics = self.defs.states[c.state as usize].tics;
-        let flight = distance.checked_div(c.momy).and_then(|n| n.checked_div(tics));
-        c.reactiontime = flight.ok_or_else(|| "A_BrainSpit: division by zero".to_string())?;
-        self.start_sound(SoundOrigin::Nowhere, SFX_BOSPIT);
-        Ok(())
-    }
-
-    /// `A_SpawnSound`: a cube that flies.
-    pub(crate) fn spawn_sound(&mut self, mo: ThinkerId) -> Result<(), Stop> {
-        self.start_sound(SoundOrigin::Thing(mo), SFX_BOSCUB);
-        self.spawn_fly(mo)
-    }
-
-    /// `A_SpawnFly`: a cube becomes a monster where it was sent.
-    pub(crate) fn spawn_fly(&mut self, mo: ThinkerId) -> Result<(), Stop> {
-        let cube = &mut self.thinkers[mo];
-        cube.reactiontime = cube.reactiontime.wrapping_sub(1);
-        if cube.reactiontime != 0 {
-            return Ok(());
-        }
-        // Without a target it is the middle of the map.
-        let target = cube.target.and_then(|t| self.thinkers.mobj(t));
-        let (x, y, z) = target.map_or((0, 0, 0), |t| (t.x, t.y, t.z));
-        let fog = self.spawn_mobj(x, y, z, MT_SPAWNFIRE);
-        self.start_sound(SoundOrigin::Thing(fog), SFX_TELEPT);
-
-        let kind = match self.random.p_random() {
-            ..=49 => MT_TROOP,
-            50..=89 => MT_SERGEANT,
-            90..=119 => MT_SHADOWS,
-            120..=129 => MT_PAIN,
-            130..=159 => MT_HEAD,
-            160..=161 => MT_VILE,
-            162..=171 => MT_UNDEAD,
-            172..=191 => MT_BABY,
-            192..=221 => MT_FATSO,
-            222..=245 => MT_KNIGHT,
-            _ => MT_BRUISER,
-        };
-        let monster = self.spawn_mobj(x, y, z, kind);
-        if self.look_for_players(monster, true) {
-            let seestate = self.defs.mobjinfo[kind].seestate;
-            self.set_mobj_state(monster, seestate)?;
-        }
-        // Whatever is there dies.
-        self.teleport_move(monster, x, y)?;
-        self.remove_mobj(mo);
         Ok(())
     }
 
@@ -272,5 +157,268 @@ impl Game {
         let angle = point_to_angle2(a.x, a.y, t.x, t.y).wrapping_sub(a.angle);
         let behind = angle > ANG90 && angle < ANG270;
         !behind || approx_distance(t.x.wrapping_sub(a.x), t.y.wrapping_sub(a.y)) <= MELEERANGE
+    }
+
+    /// `P_CheckMeleeRange`
+    pub(crate) fn in_melee_range(&mut self, actor: ThinkerId) -> bool {
+        let a = &self.thinkers[actor];
+        let Some(target) = a.target else {
+            return false;
+        };
+        let t = &self.thinkers[target];
+        let dist = approx_distance(t.x.wrapping_sub(a.x), t.y.wrapping_sub(a.y));
+        let reach = MELEERANGE - 20 * FRACUNIT;
+        dist < reach.wrapping_add(self.defs.mobjinfo[t.kind].radius)
+            && self.check_sight(actor, target)
+    }
+
+    /// `P_CheckMissileRange`: whether it attacks from here. The farther away,
+    /// the less often.
+    fn in_missile_range(&mut self, actor: ThinkerId, target: ThinkerId) -> bool {
+        if !self.check_sight(actor, target) {
+            return false;
+        }
+        let t = &self.thinkers[target];
+        let (x, y) = (t.x, t.y);
+        let a = &mut self.thinkers[actor];
+        if a.flags & MF_JUSTHIT != 0 {
+            // Fight back.
+            a.flags &= !MF_JUSTHIT;
+            return true;
+        }
+        if a.reactiontime != 0 {
+            return false;
+        }
+
+        let dist = approx_distance(a.x.wrapping_sub(x), a.y.wrapping_sub(y));
+        let mut dist = dist.wrapping_sub(64 * FRACUNIT);
+        if self.defs.mobjinfo[a.kind].meleestate == S_NULL {
+            // It can do nothing else.
+            dist = dist.wrapping_sub(128 * FRACUNIT);
+        }
+        dist >>= FRACBITS;
+        match a.kind {
+            MT_VILE if dist > 14 * 64 => return false,
+            // Close enough for its fists.
+            MT_UNDEAD if dist < 196 => return false,
+            MT_UNDEAD | MT_CYBORG | MT_SPIDER | MT_SKULL => dist >>= 1,
+            _ => {}
+        }
+        let most = if a.kind == MT_CYBORG { 160 } else { 200 };
+        self.random.p_random() >= dist.min(most)
+    }
+
+    /// Where `actor` is after a step in its direction, which has to be one.
+    pub(crate) fn place_ahead(&self, actor: ThinkerId) -> (Fixed, Fixed) {
+        let a = &self.thinkers[actor];
+        let speed = self.defs.mobjinfo[a.kind].speed;
+        let dir = a.movedir as usize;
+        (
+            a.x.wrapping_add(speed.wrapping_mul(XSPEED[dir])),
+            a.y.wrapping_add(speed.wrapping_mul(YSPEED[dir])),
+        )
+    }
+
+    /// `P_Move`: a step in the direction of `actor`. Whether it was made, or a
+    /// door in the way opens.
+    fn step(&mut self, actor: ThinkerId) -> Result<bool, Stop> {
+        match self.thinkers[actor].movedir {
+            DI_NODIR => return Ok(false),
+            DI_EAST..=DI_SOUTHEAST => {}
+            _ => return Err("Weird actor->movedir!".to_string().into()),
+        }
+        let (x, y) = self.place_ahead(actor);
+        let moved = self.try_move(actor, x, y)?;
+        let a = &mut self.thinkers[actor];
+        let floats = a.flags & MF_FLOAT != 0;
+        if moved {
+            a.flags &= !MF_INFLOAT;
+            if !floats {
+                a.z = a.floorz;
+            }
+            return Ok(true);
+        }
+
+        if floats && self.mv.floatok {
+            // It would fit at another height.
+            a.z = if a.z < self.mv.floorz {
+                a.z.wrapping_add(FLOATSPEED)
+            } else {
+                a.z.wrapping_sub(FLOATSPEED)
+            };
+            a.flags |= MF_INFLOAT;
+            return Ok(true);
+        }
+        if self.mv.spechit.is_empty() {
+            return Ok(false);
+        }
+        a.movedir = DI_NODIR;
+        let mut opens = false;
+        while let Some(line) = self.mv.spechit.pop() {
+            opens |= self.use_special_line(actor, line, 0)?;
+        }
+        Ok(opens)
+    }
+
+    /// `P_TryWalk`: goes this way for some steps, if the first can be made.
+    fn try_walk(&mut self, actor: ThinkerId, dir: i32) -> Result<bool, Stop> {
+        self.thinkers[actor].movedir = dir;
+        if !self.step(actor)? {
+            return Ok(false);
+        }
+        self.thinkers[actor].movecount = self.random.p_random() & 15;
+        Ok(true)
+    }
+
+    /// `P_NewChaseDir`: finds a way to the target, or any way at all.
+    fn new_chase_dir(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let a = &self.thinkers[actor];
+        let target = a.target.ok_or_else(|| "P_NewChaseDir: called with no target".to_string())?;
+        let t = &self.thinkers[target];
+        let (dx, dy) = (t.x.wrapping_sub(a.x), t.y.wrapping_sub(a.y));
+        let olddir = a.movedir;
+        let turnaround = opposite(olddir);
+
+        let near = 10 * FRACUNIT;
+        let mut across = match dx {
+            _ if dx > near => DI_EAST,
+            _ if dx < -near => DI_WEST,
+            _ => DI_NODIR,
+        };
+        let mut along = match dy {
+            _ if dy < -near => DI_SOUTH,
+            _ if dy > near => DI_NORTH,
+            _ => DI_NODIR,
+        };
+
+        // Straight there.
+        if across != DI_NODIR && along != DI_NODIR {
+            let dir = match (dy < 0, dx > 0) {
+                (false, false) => DI_NORTHWEST,
+                (false, true) => DI_NORTHEAST,
+                (true, false) => DI_SOUTHWEST,
+                (true, true) => DI_SOUTHEAST,
+            };
+            // The direction is taken even if it is not tried.
+            self.thinkers[actor].movedir = dir;
+            if dir != turnaround && self.try_walk(actor, dir)? {
+                return Ok(());
+            }
+        }
+
+        // One of the two first.
+        if self.random.p_random() > 200 || dy.wrapping_abs() > dx.wrapping_abs() {
+            std::mem::swap(&mut across, &mut along);
+        }
+        for dir in [across, along] {
+            if dir != turnaround && dir != DI_NODIR && self.try_walk(actor, dir)? {
+                return Ok(());
+            }
+        }
+        // As before.
+        if olddir != DI_NODIR && self.try_walk(actor, olddir)? {
+            return Ok(());
+        }
+
+        // Anywhere, but back only if nothing else goes.
+        let clockwise = self.random.p_random() & 1 == 0;
+        for i in DI_EAST..=DI_SOUTHEAST {
+            let dir = if clockwise { DI_SOUTHEAST - i } else { i };
+            if dir != turnaround && self.try_walk(actor, dir)? {
+                return Ok(());
+            }
+        }
+        if turnaround != DI_NODIR && self.try_walk(actor, turnaround)? {
+            return Ok(());
+        }
+        self.thinkers[actor].movedir = DI_NODIR;
+        Ok(())
+    }
+
+    /// `A_Chase`: goes after the target, and attacks it.
+    pub(crate) fn chase(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let a = &self.thinkers[actor];
+        let info = self.defs.mobjinfo[a.kind];
+        let alive = a.target.is_some_and(|t| self.thinkers[t].health > 0);
+        let a = &mut self.thinkers[actor];
+        if a.reactiontime != 0 {
+            a.reactiontime = a.reactiontime.wrapping_sub(1);
+        }
+        if a.threshold != 0 {
+            a.threshold = if alive { a.threshold.wrapping_sub(1) } else { 0 };
+        }
+
+        // Turn to where it goes, by 45 degrees at a time.
+        if a.movedir < DI_NODIR {
+            a.angle &= 7 << 29;
+            let delta = a.angle.wrapping_sub((a.movedir as u32) << 29) as i32;
+            if delta > 0 {
+                a.angle = a.angle.wrapping_sub(ANG45);
+            } else if delta < 0 {
+                a.angle = a.angle.wrapping_add(ANG45);
+            }
+        }
+
+        let target = self.thinkers[actor].target;
+        let Some(target) = target.filter(|&t| self.thinkers[t].flags & MF_SHOOTABLE != 0) else {
+            if !self.look_for_players(actor, true) {
+                self.set_mobj_state(actor, info.spawnstate)?;
+            }
+            return Ok(());
+        };
+
+        // Not twice in a row.
+        let hurries = self.skill == SK_NIGHTMARE || self.fast;
+        let a = &mut self.thinkers[actor];
+        if a.flags & MF_JUSTATTACKED != 0 {
+            a.flags &= !MF_JUSTATTACKED;
+            if !hurries {
+                self.new_chase_dir(actor)?;
+            }
+            return Ok(());
+        }
+
+        if info.meleestate != S_NULL && self.in_melee_range(actor) {
+            if info.attacksound != 0 {
+                self.start_sound(SoundOrigin::Thing(actor), info.attacksound);
+            }
+            self.set_mobj_state(actor, info.meleestate)?;
+            return Ok(());
+        }
+        if info.missilestate != S_NULL
+            && (hurries || self.thinkers[actor].movecount == 0)
+            && self.in_missile_range(actor, target)
+        {
+            self.set_mobj_state(actor, info.missilestate)?;
+            self.thinkers[actor].flags |= MF_JUSTATTACKED;
+            return Ok(());
+        }
+
+        let a = &mut self.thinkers[actor];
+        a.movecount = a.movecount.wrapping_sub(1);
+        if a.movecount < 0 || !self.step(actor)? {
+            self.new_chase_dir(actor)?;
+        }
+        if info.activesound != 0 && self.random.p_random() < 3 {
+            self.start_sound(SoundOrigin::Thing(actor), info.activesound);
+        }
+        Ok(())
+    }
+
+    /// `A_FaceTarget`: turns to the target, or about there if it is hard to
+    /// see.
+    pub(crate) fn face_target(&mut self, actor: ThinkerId) -> Result<(), Stop> {
+        let Some(target) = self.thinkers[actor].target else {
+            return Ok(());
+        };
+        let t = &self.thinkers[target];
+        let (x, y, fuzzy) = (t.x, t.y, t.flags & MF_SHADOW != 0);
+        let a = &mut self.thinkers[actor];
+        a.flags &= !MF_AMBUSH;
+        a.angle = point_to_angle2(a.x, a.y, x, y);
+        if fuzzy {
+            a.angle = a.angle.wrapping_add((self.random.p_sub_random() << 21) as u32);
+        }
+        Ok(())
     }
 }

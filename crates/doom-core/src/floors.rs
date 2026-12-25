@@ -54,6 +54,8 @@ pub enum FloorKind {
     RaiseCrush,
     RaiseTurbo,
     Raise512,
+    /// By the height of the lowest texture around it.
+    RaiseToTexture,
 }
 
 /// `stair_e`
@@ -181,8 +183,13 @@ impl Game {
 
     /// `EV_DoFloor`: whether any floor starts to move.
     pub(crate) fn do_floor(&mut self, line: usize, kind: FloorKind) -> Result<bool, Stop> {
+        self.do_tagged_floor(self.level.lines[line].tag, kind)
+    }
+
+    /// `EV_DoFloor` without a line: the death of a boss moves floors.
+    pub(crate) fn do_tagged_floor(&mut self, tag: i16, kind: FloorKind) -> Result<bool, Stop> {
         let mut any = false;
-        for sector in self.sectors_tagged_by(line) {
+        for sector in self.sectors_tagged(tag) {
             if self.level.sectors[sector].specialdata.is_some() {
                 continue;
             }
@@ -237,6 +244,7 @@ impl Game {
             }
             FloorKind::RaiseToNearest => level.next_highest_floor(sector)?,
             FloorKind::Raise24 => s.floorheight.wrapping_add(24 * FRACUNIT),
+            FloorKind::RaiseToTexture => s.floorheight.wrapping_add(self.lowest_texture(sector)),
             FloorKind::Raise512 => s.floorheight.wrapping_add(512 * FRACUNIT),
             FloorKind::LowerAndChange => {
                 floor.direction = -1;
@@ -249,6 +257,20 @@ impl Game {
             }
         };
         Ok(floor)
+    }
+
+    /// The height of the lowest of the textures below the two-sided lines
+    /// around `sector`. "No texture" counts as the first one there is.
+    fn lowest_texture(&self, sector: usize) -> Fixed {
+        let lines = self.level.sectors[sector].lines.iter().map(|&l| &self.level.lines[l]);
+        lines
+            .filter(|l| l.flags & ML_TWOSIDED != 0)
+            .flat_map(|l| l.sidenum)
+            .filter_map(|side| self.level.sides.get(usize::try_from(side).ok()?))
+            .filter_map(|side| usize::try_from(side.bottomtexture).ok())
+            .map(|texture| self.textures.get(texture).fixed_height())
+            .min()
+            .unwrap_or(Fixed::MAX)
     }
 
     /// The sector on the other side of the first line around `sector` that has
