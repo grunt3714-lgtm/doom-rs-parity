@@ -1157,4 +1157,18 @@ mod tests {
             assert_eq!(g.menu.new_size, Some((size, false)));
         }
     }
+
+    #[test]
+    fn settings_are_set_by_their_names() {
+        let mut g = play();
+        let before: Vec<_> = g.settings().collect();
+        for (name, value) in &before {
+            assert!(g.set(name, *value), "{name}");
+        }
+        assert_eq!(g.settings().collect::<Vec<_>>(), before);
+        assert!(g.set("sfx_volume", 3) && g.set("usegamma", 2) && g.set("show_messages", 0));
+        assert!(!g.set("sfx_volume", 16) && !g.set("screenblocks", 2) && !g.set("name", 1));
+        let after: Vec<_> = g.settings().map(|(_, value)| value).collect();
+        assert_eq!((after[1], after[3], after[6], g.sfx_volume), (3, 0, 2, 24));
+    }
 }

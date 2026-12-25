@@ -97,3 +97,47 @@ fn default_dir() -> Option<PathBuf> {
     let data = dir("XDG_DATA_HOME").or_else(|| Some(dir("HOME")?.join(".local/share")))?;
     Some(data.join("doom-rs"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doom_core::wad::Wad;
+
+    fn game() -> Game {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../wads/doom1.wad");
+        let mut game = Game::new(Wad::new(fs::read(path).unwrap()).unwrap()).unwrap();
+        game.init_new(2, 1, 1).unwrap();
+        game
+    }
+
+    #[test]
+    fn games_and_settings_come_back() {
+        let dir = env::temp_dir().join(format!("doom-play-test-{}", std::process::id()));
+        let files = Files::open(Some(&dir), 7).unwrap();
+        let mut first = game();
+        assert!(first.set("sfx_volume", 3));
+        first.players[0].armorpoints = 42;
+        // The menu writes slot 2 through the game.
+        first.save_slot = 2;
+        first.save_description = "here".into();
+        first.action = doom_core::game::GameAction::SaveGame;
+        first.ticker().unwrap();
+        files.keep_saved(&mut first);
+        files.save_settings(&first);
+
+        let mut second = game();
+        files.load(&mut second);
+        assert_eq!(second.settings().nth(1), Some(("sfx_volume", 3)));
+        let there: Vec<_> = (0..SAVEFILES).filter(|&i| second.saves[i].is_some()).collect();
+        assert_eq!(there, [2]);
+
+        // What is damaged is left alone.
+        let path = files.save_path(2);
+        fs::write(&path, b"no game").unwrap();
+        let mut third = game();
+        files.load(&mut third);
+        assert!(third.saves[2].is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"no game");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

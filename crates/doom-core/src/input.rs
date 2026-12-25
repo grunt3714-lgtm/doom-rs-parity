@@ -397,4 +397,14 @@ mod tests {
         events.push(key(1, KEY_USE, true));
         assert_eq!(Input::new(events).poll().len(), 1);
     }
+
+    #[test]
+    fn an_event_that_just_happened_counts_at_once() {
+        let mut g = playing(vec![]);
+        g.build_tic().unwrap();
+        g.input.post(Event::Key { code: keys::UPARROW, down: true });
+        assert_ne!(g.build_tic().unwrap().forwardmove, 0);
+        g.input.post(Event::Key { code: keys::UPARROW, down: false });
+        assert_eq!(g.build_tic().unwrap().forwardmove, 0);
+    }
 }

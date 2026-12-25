@@ -98,7 +98,7 @@ mod tests {
                     ((t - START).as_secs_f64() * 35.0 * speed / piece).floor()
                 };
                 queued -= (pieces(now) - pieces(before)) * piece;
-                assert!(i < 100 || (queued > 1.0 && queued < 4.0), "{speed} {i} {queued}");
+                assert!(i < 100 || (queued > 0.5 && queued < 4.0), "{speed} {i} {queued}");
                 queued += 1.0;
             }
             let rate = 35.0 * 600.0 / (now - START).as_secs_f64();

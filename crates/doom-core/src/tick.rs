@@ -440,4 +440,58 @@ mod tests {
         assert_eq!(g.level.sides[0].textureoffset, 2 * FRACUNIT);
         assert!(g.buttons.iter().all(Option::is_none));
     }
+
+    /// A demo of two players, recorded by the second, with commands for each in
+    /// turn.
+    fn together(things: &[&[i16]], commands: &[u8]) -> Game {
+        let starts: [&[i16]; 2] = [PLAYER, &[160, 160, 0, 2, 7]];
+        let mut g = room(0, &[&starts, things].concat());
+        let header = [VERSION_19, 2, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0];
+        g.single_demo = false;
+        g.next_demo = DemoSource::File([&header, commands, &[DEMOMARKER]].concat());
+        g.do_play_demo().unwrap();
+        g
+    }
+
+    #[test]
+    fn two_players_move_by_their_own_commands() {
+        let mut g = together(&[], &[0, 0, 2, 0, 0, 0, 255, 0]);
+        assert_eq!((g.netgame, g.console, g.who, g.view_player), (true, 1, 1, 1));
+        g.ticker().unwrap();
+        let angles = [0, 1].map(|i| g.thinkers[g.players[i].mo.unwrap()].angle);
+        assert_eq!(angles, [0x4200_0000, 0xff00_0000]);
+        // After the demo the first player is alone.
+        g.ticker().unwrap();
+        assert_eq!((g.netgame, g.console, g.who), (false, 0, 0));
+        assert_eq!(g.in_game, [true, false, false, false]);
+    }
+
+    #[test]
+    fn keys_and_weapons_stay_for_the_others() {
+        // A blue key and a shotgun, where the second player stands.
+        let things: [&[i16]; 2] = [&[160, 160, 0, 5, 7], &[160, 160, 0, 2001, 7]];
+        let mut g = together(&things, &[0; 8]);
+        let count = g.thinkers.mobjs().count();
+        let id = g.players[1].mo.unwrap();
+        g.try_move(id, 161 * FRACUNIT, 160 * FRACUNIT).unwrap();
+        assert_eq!((g.players[1].cards[0], g.players[1].weaponowned[2]), (true, true));
+        assert_eq!((g.players[0].cards[0], g.players[0].weaponowned[2]), (false, false));
+        assert_eq!((g.thinkers.mobjs().count(), g.who), (count, 1));
+    }
+
+    #[test]
+    fn one_of_two_comes_back_without_a_new_level() {
+        let mut g = together(&[], &[0; 16]);
+        let [first, second] = [0, 1].map(|i| g.players[i].mo.unwrap());
+        g.damage_mobj(first, Some(second), Some(second), 1000).unwrap();
+        assert_eq!(g.players[0].state, PlayerState::Dead);
+        assert_eq!((g.players[1].frags[0], g.players[1].state), (1, PlayerState::Live));
+        g.players[0].state = PlayerState::Reborn;
+        g.ticker().unwrap();
+        assert_eq!((g.players[0].health, g.leveltime), (100, 1));
+        // The body is nobody's now.
+        assert_ne!(g.players[0].mo, Some(first));
+        assert_eq!((g.thinkers[first].player, g.bodies[0]), (None, Some(first)));
+        assert_eq!(g.thinkers[g.players[0].mo.unwrap()].player, Some(0));
+    }
 }

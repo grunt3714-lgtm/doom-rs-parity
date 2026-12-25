@@ -291,3 +291,86 @@ impl Field for Thinker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        game::{
+            tests::{room, PLAYER},
+            Game,
+        },
+        sim::state_hash,
+        spec::{Door, DoorKind},
+    };
+
+    /// A game with one of everything that moves a sector or its light.
+    fn busy() -> Game {
+        let mut g = room(0, &[PLAYER, &[80, 64, 0, 3001, 7]]);
+        g.init_new(2, 1, 1).unwrap();
+        g.do_plat(0, PlatKind::RaiseAndChange(24)).unwrap();
+        let door = Door {
+            kind: DoorKind::BlazeRaise,
+            sector: 0,
+            topheight: 1,
+            speed: -2,
+            direction: 3,
+            topwait: 4,
+            topcountdown: 5,
+        };
+        let floor = Floor { kind: FloorKind::DonutRaise, crush: 1, texture: 9, ..Field::blank() };
+        let ceiling = Ceiling { kind: CeilingKind::SilentCrushAndRaise, speed: 7, ..Field::blank() };
+        let flash = LightFlash { count: 1, maxtime: 2, ..Field::blank() };
+        let strobe = Strobe { minlight: 3, brighttime: 4, ..Field::blank() };
+        let glow = Glow { maxlight: 5, direction: -1, ..Field::blank() };
+        let flicker = FireFlicker { count: 6, minlight: 7, ..Field::blank() };
+        let specials = [
+            Thinker::Door(door),
+            Thinker::Floor(floor),
+            Thinker::LightFlash(flash),
+            Thinker::Strobe(strobe),
+            Thinker::Glow(glow),
+            Thinker::FireFlicker(flicker),
+        ];
+        for special in specials {
+            g.thinkers.add(special);
+        }
+        let id = g.thinkers.add(Thinker::Ceiling(ceiling));
+        g.active_ceilings[0] = Some(id);
+        g.save_description = "one of each".into();
+        g.do_save_game().unwrap();
+        g
+    }
+
+    #[test]
+    fn a_saved_game_is_the_same_after_a_file() {
+        let mut g = busy();
+        let save = g.saves[0].clone().unwrap();
+        let bytes = save.to_bytes(5);
+        let read = Save::from_bytes(&bytes, 5).unwrap();
+        // Like the original, a saved game has no flickering fire.
+        assert_eq!((read.description.as_str(), read.specials.len()), ("one of each", 7));
+        assert_eq!(format!("{:?}", read.specials), format!("{:?}", save.specials));
+        assert_eq!(read.to_bytes(5), bytes);
+
+        // The game goes on in the same way from both.
+        let mut after = |save: Save| {
+            g.saves[0] = Some(save);
+            g.do_load_game().unwrap();
+            state_hash(&g)
+        };
+        assert_eq!(after(read), after(save));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_right_is_refused() {
+        let bytes = busy().saves[0].as_ref().unwrap().to_bytes(5);
+        assert!(Save::from_bytes(&bytes, 6).is_err());
+        assert!(Save::from_bytes(&bytes[..bytes.len() - 1], 5).is_err());
+        assert!(Save::from_bytes(&bytes[..20], 5).is_err());
+        assert!(Save::from_bytes(b"", 5).is_err());
+        let mut damaged = bytes;
+        damaged[40] ^= 1;
+        assert!(Save::from_bytes(&damaged, 5).is_err());
+    }
+}
