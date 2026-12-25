@@ -255,6 +255,7 @@ impl Game {
         intermission.start_anims(&mut self.random);
         self.intermission = Some(intermission);
         self.gamestate = GameState::Intermission;
+        self.view_active = false;
     }
 
     /// `WI_Ticker`
@@ -305,13 +306,16 @@ impl Game {
     /// `G_DoWorldDone`: the next level.
     pub(crate) fn do_world_done(&mut self) -> Result<(), Stop> {
         self.map = self.next_map;
-        self.load_level()
+        self.load_level()?;
+        self.view_active = true;
+        Ok(())
     }
 
     /// `F_StartFinale`
     pub(crate) fn start_finale(&mut self) {
         self.action = GameAction::Nothing;
         self.gamestate = GameState::Finale;
+        self.view_active = false;
         self.finale_stage = FinaleStage::Text;
         self.finalecount = 0;
     }

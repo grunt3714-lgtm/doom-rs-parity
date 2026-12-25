@@ -9,20 +9,25 @@ use crate::{
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
     intermission::{FinaleStage, Intermission},
+    input::Input,
     items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
     maputl::{Divline, Opening},
+    menu::Menu,
     movement::Move,
     plats::MAXPLATS,
     messages::Messages,
     random::Random,
+    savegame::{Save, SAVEFILES},
+    sound::SFX_VOLUME,
     spec::{Button, MAXBUTTONS},
     status::Status,
     stop::Stop,
     switches::init_switches,
     textures::{Flats, Textures},
     thinker::{ThinkerId, Thinkers},
-    tick::Demo,
+    tick::{Demo, DemoSource},
+    title::Title,
     wad::Wad,
 };
 
@@ -84,6 +89,11 @@ pub enum GameAction {
     /// To the next level.
     WorldDone,
     SaveGame,
+    /// The demo `next_demo` starts.
+    PlayDemo,
+    LoadGame,
+    /// The game `new_game` starts.
+    NewGame,
 }
 
 // Bits of `TicCmd::buttons`.
@@ -97,6 +107,9 @@ pub const BT_SPECIAL: u8 = 128;
 pub const BT_SPECIALMASK: u8 = 3;
 pub const BTS_PAUSE: u8 = 1;
 pub const BTS_SAVEGAME: u8 = 2;
+/// Where the number of the saved game is.
+pub const BTS_SAVEMASK: u8 = 4 + 8 + 16;
+pub const BTS_SAVESHIFT: u32 = 2;
 
 /// `ticcmd_t`: what the player wants to do in a tic.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -236,6 +249,30 @@ pub struct Game {
     pub action: GameAction,
     /// The demo that is played, if there is one.
     pub demo: Option<Demo>,
+    /// `singledemo`: the game quits after the demo.
+    pub single_demo: bool,
+    /// `defdemoname`: the demo that `GameAction::PlayDemo` starts.
+    pub next_demo: DemoSource,
+    pub title: Title,
+    /// `d_skill`, `d_episode` and `d_map`: the game that
+    /// `GameAction::NewGame` starts.
+    pub new_game: (i32, i32, i32),
+    /// The saved games. `savegameslot` and `savedescription` are for the next
+    /// one, `load_slot` for `GameAction::LoadGame`.
+    pub saves: [Option<Save>; SAVEFILES],
+    pub save_slot: usize,
+    pub save_description: String,
+    pub load_slot: usize,
+    /// The size of the view that a loaded game was to be shown with.
+    pub early_size: Option<(i32, bool)>,
+    pub input: Input,
+    pub menu: Menu,
+    /// Somebody plays, so the game can be saved and ended.
+    pub usergame: bool,
+    /// `viewactive`: a level is played, and its view is on the screen.
+    pub view_active: bool,
+    /// `I_GetTime`: the frames that were shown, those of melts, too.
+    pub clock: i32,
     pub gametic: i32,
     pub paused: bool,
     /// The player ran too fast (`turbodetected`).
@@ -287,6 +324,9 @@ pub struct Game {
     /// `braintargeton`, the next of them.
     pub braintargets: Vec<ThinkerId>,
     pub braintargeton: usize,
+    /// They were lost with a loaded game. The original goes on with what is
+    /// in their memory now.
+    pub lost_braintargets: bool,
     /// `easy` of `A_BrainSpit`: every other cube is left out in easy games.
     /// It lives longer than a level.
     pub brain_easy: bool,
@@ -304,6 +344,8 @@ pub struct Game {
     pub messages: Messages,
     /// The next picture starts with a melt, whatever the last one showed.
     pub force_wipe: bool,
+    /// `snd_SfxVolume`: 0 to 120.
+    pub sfx_volume: i32,
 }
 
 impl Game {
@@ -328,6 +370,20 @@ impl Game {
             gamestate: GameState::DemoScreen,
             action: GameAction::Nothing,
             demo: None,
+            single_demo: false,
+            next_demo: DemoSource::default(),
+            title: Title::default(),
+            new_game: (0, 0, 0),
+            saves: Default::default(),
+            save_slot: 0,
+            save_description: String::new(),
+            load_slot: 0,
+            early_size: None,
+            input: Input::default(),
+            menu: Menu::default(),
+            usergame: false,
+            view_active: false,
+            clock: 0,
             gametic: 0,
             paused: false,
             turbodetected: false,
@@ -338,7 +394,11 @@ impl Game {
             respawn_monsters: false,
             sky_texture: 0,
             sky_flat: 0,
-            player: Player::default(),
+            // Not to start anew.
+            player: Player {
+                state: PlayerState::Live,
+                ..Player::default()
+            },
             level: Level::default(),
             thinkers: Thinkers::default(),
             leveltime: 0,
@@ -359,6 +419,7 @@ impl Game {
             validcount: 1,
             braintargets: Vec::new(),
             braintargeton: 0,
+            lost_braintargets: false,
             brain_easy: false,
             secret_exit: false,
             next_map: 1,
@@ -368,11 +429,13 @@ impl Game {
             status: Status::default(),
             messages: Messages::default(),
             force_wipe: false,
+            sfx_volume: SFX_VOLUME,
         })
     }
 
     /// `G_InitNew`
     pub fn init_new(&mut self, skill: i32, episode: i32, map: i32) -> Result<(), Stop> {
+        self.paused = false;
         let skill = skill.min(SK_NIGHTMARE);
         let episode = match self.mode {
             GameMode::Shareware => 1,
@@ -385,11 +448,13 @@ impl Game {
             GameMode::Commercial => map.max(1),
             _ => map.clamp(1, 9),
         };
-        self.demo = None;
         self.random.clear();
         self.respawn_monsters = skill == SK_NIGHTMARE || self.respawn;
         self.set_monster_speed(skill);
         self.player.state = PlayerState::Reborn;
+        self.usergame = true;
+        self.demo = None;
+        self.view_active = true;
         self.episode = episode;
         self.map = map;
         self.skill = skill;
@@ -406,6 +471,22 @@ impl Game {
         let sky = self.defs.strings.get(sky);
         self.sky_texture = self.textures.num_for_name(sky.as_bytes())?;
         self.load_level()
+    }
+
+    /// `G_DeferedInitNew`: a new game in the next tic.
+    pub(crate) fn defer_new_game(&mut self, skill: i32, episode: i32, map: i32) {
+        self.new_game = (skill, episode, map);
+        self.action = GameAction::NewGame;
+    }
+
+    /// `G_DoNewGame`
+    pub(crate) fn do_new_game(&mut self) -> Result<(), Stop> {
+        self.demo = None;
+        self.respawn = false;
+        self.fast = false;
+        self.nomonsters = false;
+        let (skill, episode, map) = self.new_game;
+        self.init_new(skill, episode, map)
     }
 
     /// Faster demons and fireballs in nightmare. Like the original's, this
@@ -457,6 +538,7 @@ impl Game {
         self.load_things(lump + 1)?;
         self.spawn_specials()?;
         self.action = GameAction::Nothing;
+        self.input.release();
         self.paused = false;
         Ok(())
     }

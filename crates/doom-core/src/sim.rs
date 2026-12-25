@@ -3,16 +3,18 @@
 
 use crate::{
     case::Case,
+    finale,
     fixed::{self, FRACUNIT},
     fnv,
-    game::{Game, GameState},
+    game::{Game, GameAction, GameState},
     info::{MF_SHOOTABLE, NUMMOBJTYPES},
+    input::{Event, Input},
     mobj::ONFLOORZ,
-    render::Renderer,
+    display::Display,
     stop::Stop,
     tables::{finecosine, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::Thinker,
-    video::{HEIGHT, WIDTH},
+    tick::DemoSource,
     view::SCREENBLOCKS,
     wad::Wad,
     Failure, LoadWad,
@@ -39,7 +41,12 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
 /// The directives of a case, as far as they are ported.
 pub(crate) struct Script {
     pub tics: i32,
-    pub demo: Vec<u8>,
+    /// The demo that is played, if the case has one of its own.
+    pub demo: Option<Vec<u8>>,
+    /// The arguments of the original.
+    pub args: Vec<String>,
+    /// Keys and mouse, by the poll that finds them.
+    pub events: Vec<(i32, Event)>,
     /// What is done before a tic. Exits come before everything else.
     pub acts: Vec<(i32, Act)>,
 }
@@ -67,6 +74,8 @@ impl Script {
     pub fn parse(case: &Case) -> Result<Script, Failure> {
         let mut tics = 350;
         let mut demo = None;
+        let mut args = Vec::new();
+        let mut events = Vec::new();
         let mut acts = Vec::new();
         for line in &case.lines {
             let bad = || Failure::Bad(format!("bad line: {line}"));
@@ -85,14 +94,34 @@ impl Script {
                 }
                 ("kill", &[tic, ..]) => acts.push((tic, Act::Kill)),
                 ("exit", &[tic, secret, ..]) => acts.push((tic, Act::Exit(secret != 0))),
-                ("args" | "key" | "mouse", _) => return Err(Failure::Unported(word.into())),
+                ("args", _) => args.extend(rest.split_whitespace().map(str::to_owned)),
+                ("key", &[tic, down, code, ..]) => {
+                    events.push((tic, Event::Key { code, down: down != 0 }));
+                }
+                ("mouse", &[tic, buttons, dx, dy, ..]) => {
+                    events.push((tic, Event::Mouse { buttons, dx, dy }));
+                }
                 _ => {}
             }
         }
-        // Then the game starts with its title.
-        let demo = demo.ok_or_else(|| Failure::Unported("a case without a demo".into()))?;
         acts.sort_by_key(|(_, act)| !matches!(act, Act::Exit(_)));
-        Ok(Script { tics, demo, acts })
+        Ok(Script { tics, demo, args, events, acts })
+    }
+
+    /// Starts the game that the case is about.
+    pub fn start(&self, game: &mut Game) -> Result<(), Stop> {
+        game.input = Input::new(self.events.clone());
+        let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        let Some(demo) = &self.demo else {
+            return game.start(&args);
+        };
+        if !args.is_empty() {
+            return Stop::unported("a demo with other arguments");
+        }
+        game.single_demo = true;
+        game.next_demo = DemoSource::File(demo.clone());
+        game.action = GameAction::PlayDemo;
+        Ok(())
     }
 }
 
@@ -102,25 +131,35 @@ fn hex(text: &str) -> Option<Vec<u8>> {
 }
 
 fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
-    let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false)?;
+    let mut display = Display::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
-    game.play_demo(script.demo)?;
-    run_tics(&mut game, &mut renderer, script.tics, &script.acts, out)
+    script.start(&mut game)?;
+    // The end pictures that are not ported change nothing in the output, unless
+    // there are keys or a mouse: the time of their melt counts for the menu.
+    let demo_only = script.events.is_empty();
+    let show = |game: &mut Game| {
+        let end = game.gamestate == GameState::Finale && finale::unported(game).is_some();
+        if demo_only && end {
+            return Ok(());
+        }
+        display.show(game)
+    };
+    run_tics(&mut game, show, script.tics, &script.acts, out)
         .map_err(|stop| game.ending(stop))
 }
 
-/// Every tic is drawn, though nobody sees it: drawing marks the lines that the
-/// player has seen, and their flags are in the output.
+/// Every tic is drawn with `show`, though nobody sees it: drawing marks the
+/// lines that the player has seen, and their flags are in the output. The time
+/// that a melt takes counts for the menu.
 fn run_tics(
     game: &mut Game,
-    renderer: &mut Renderer,
+    mut show: impl FnMut(&mut Game) -> Result<(), Stop>,
     tics: i32,
     acts: &[(i32, Act)],
     out: &mut String,
 ) -> Result<(), Stop> {
     // `D_DoomLoop` runs one tic before the first frame, so the first line is
     // the state after two. The first is not drawn.
-    let mut screen = vec![0; WIDTH * HEIGHT];
     game.ticker()?;
     let mut n = 0;
     loop {
@@ -134,9 +173,7 @@ fn run_tics(
         n += 1;
         game.act_at(n, acts)?;
         game.ticker()?;
-        if game.gamestate == GameState::Level {
-            renderer.render_player_view(game, &mut screen)?;
-        }
+        show(game)?;
     }
 }
 
@@ -276,6 +313,8 @@ mod tests {
     use super::*;
     use crate::{
         game::tests::{room, PLAYER},
+        render::Renderer,
+        video::{HEIGHT, WIDTH},
         wad::tests::build,
     };
 
@@ -294,7 +333,13 @@ mod tests {
         // The first tic is not drawn. The second is, and nothing has a picture
         // here, not even the weapon. Its line is not written.
         let mut out = String::new();
-        let stop = run_tics(&mut game, &mut renderer, 5, &[], &mut out).unwrap_err();
+        let stop = {
+            let mut screen = vec![0; WIDTH * HEIGHT];
+            let view = |game: &mut Game| {
+                renderer.render_player_view(game, &mut screen).map_err(Stop::from)
+            };
+            run_tics(&mut game, view, 5, &[], &mut out).unwrap_err()
+        };
         assert!(matches!(&stop, Stop::Fatal(why) if why.contains("invalid sprite frame")));
         assert_eq!(game.ending(stop), Stop::Quit);
         assert_eq!((game.leveltime, out.as_str()), (2, ""));

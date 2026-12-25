@@ -34,7 +34,7 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
 fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
     let mut display = Display::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
-    game.play_demo(script.demo.clone())?;
+    script.start(&mut game)?;
     run_frames(&mut game, &mut display, &script, out).map_err(|stop| game.ending(stop))
 }
 
@@ -51,7 +51,7 @@ fn run_frames(
     let (mut frame, mut tic) = (0, 0);
     while frame != script.tics {
         if display.is_melting() {
-            display.melt();
+            display.melt(game)?;
         } else {
             tic += 1;
             game.act_at(tic, &script.acts)?;
@@ -63,6 +63,7 @@ fn run_frames(
             }
         }
         frame += 1;
+        game.clock += 1;
         let hash = fnv::fnv(fnv::fnv(fnv::INIT, &display.screen), &display.palette);
         let _ = writeln!(out, "F {frame} {hash:016x}");
     }
