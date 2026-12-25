@@ -1,5 +1,7 @@
-//! Mode `sim`: the state of the game after every tic (`dump_state` and
-//! `I_StartFrame` in `ref/headless/main.c`).
+//! The frame loop (`D_RunFrame` in `d_main.c`), and the modes that play a
+//! game: `sim`, the state after every tic (`dump_state` and `I_StartFrame` in
+//! `ref/headless/main.c`), and `audio`, the samples of every frame
+//! (`I_FinishUpdate`).
 
 use crate::{
     case::Case,
@@ -7,7 +9,9 @@ use crate::{
     fnv,
     game::{Game, GameState},
     info::{MF_SHOOTABLE, NUMMOBJTYPES},
+    mixer::SAMPLES_PER_TIC,
     mobj::ONFLOORZ,
+    random::Random,
     render::Renderer,
     stop::Stop,
     tables::{finecosine, ANG180, ANGLETOFINESHIFT, FINESINE},
@@ -19,14 +23,21 @@ use crate::{
 };
 use std::fmt::{self, Write};
 
-pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
+/// What is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    State,
+    Sound,
+}
+
+pub fn run(output: Output, case: &Case, load: LoadWad) -> Result<String, Failure> {
     let iwad = case
         .first("iwad")
         .ok_or_else(|| Failure::Bad("the case names no iwad".into()))?;
     let wad = load(iwad).and_then(Wad::new).map_err(Failure::Bad)?;
     let script = Script::parse(case)?;
     let mut out = String::new();
-    let end = match play(wad, script, &mut out) {
+    let end = match play(wad, output, script, &mut out) {
         Ok(()) => "END ok\n",
         Err(Stop::Quit) => "END quit\n",
         Err(Stop::Fatal(_)) => "END error\n",
@@ -101,48 +112,111 @@ fn hex(text: &str) -> Option<Vec<u8>> {
     text.as_bytes().chunks_exact(2).map(digits).collect()
 }
 
-fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
+fn play(wad: Wad, output: Output, mut script: Script, out: &mut String) -> Result<(), Stop> {
     let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
-    game.play_demo(script.demo)?;
-    run_tics(&mut game, &mut renderer, script.tics, &script.acts, out)
+    if output == Output::Sound {
+        game.play_music()?;
+    }
+    game.play_demo(std::mem::take(&mut script.demo))?;
+    game.sound.check()?;
+    run_frames(&mut game, &mut renderer, output, &script, out)
         .map_err(|stop| game.ending(stop))
 }
 
+/// Runs until `script.tics` tics, or frames with sound, are written.
+///
 /// Every tic is drawn, though nobody sees it: drawing marks the lines that the
 /// player has seen, and their flags are in the output.
-fn run_tics(
+///
+/// The effects are mixed in every mode: when one is over its channel is free,
+/// and whether there is one for an effect that the game data lacks decides
+/// whether the game ends.
+fn run_frames(
     game: &mut Game,
     renderer: &mut Renderer,
-    tics: i32,
-    acts: &[(i32, Act)],
+    output: Output,
+    script: &Script,
     out: &mut String,
 ) -> Result<(), Stop> {
     // `D_DoomLoop` runs one tic before the first frame, so the first line is
     // the state after two. The first is not drawn.
     let mut screen = vec![0; WIDTH * HEIGHT];
-    game.ticker()?;
+    let mut pcm = [0; SAMPLES_PER_TIC * 2];
+    game.sounding_ticker()?;
     let mut n = 0;
+    let mut frames = 0;
     loop {
-        if n > 0 {
+        if output == Output::State && n > 0 {
             let (prndindex, hash) = (game.random.prndindex(), state_hash(game));
             let _ = writeln!(out, "T {n} {prndindex} {hash:016x}");
         }
-        if n == tics {
+        if output == Output::State && n == script.tics {
             return Ok(());
         }
         n += 1;
-        for &(_, act) in acts.iter().filter(|(tic, _)| *tic == n) {
+        for &(_, act) in script.acts.iter().filter(|(tic, _)| *tic == n) {
             game.act(act)?;
         }
-        game.ticker()?;
+        game.sounding_ticker()?;
+        if output == Output::Sound && game.text_over {
+            return Stop::unported("what follows the last text");
+        }
+        game.update_sounds();
         if game.gamestate == GameState::Level {
             renderer.render_player_view(game, &mut screen)?;
+        }
+        // The first frame of something else is not shown, the screen melts.
+        let melts = game.shown.replace(game.gamestate) != Some(game.gamestate);
+        for _ in 0..if melts { melt_frames(&mut game.random) } else { 1 } {
+            game.sound.mix(&mut pcm);
+            frames += 1;
+            if output == Output::Sound {
+                let hash = pcm.iter().fold(fnv::INIT, |h, s| fnv::fnv(h, &s.to_le_bytes()));
+                let _ = writeln!(out, "A {frames} {hash:016x}");
+                if frames == script.tics {
+                    return Ok(());
+                }
+            }
         }
     }
 }
 
+/// How many frames it takes until the old screen has melted away
+/// (`wipe_initMelt` and `wipe_doMelt`): in the last one nothing moves any more.
+fn melt_frames(random: &mut Random) -> usize {
+    // Where each column is. It waits while that is negative. There are only
+    // half as many as get a random number.
+    let mut columns = [0; WIDTH];
+    let mut y = -(random.m_random() % 16);
+    columns[0] = y;
+    for column in &mut columns[1..] {
+        y = (y + random.m_random() % 3 - 1).clamp(-15, 0);
+        *column = y;
+    }
+    let mut frames = 1;
+    let columns = &mut columns[..WIDTH / 2];
+    while columns.iter().any(|&y| y < HEIGHT as i32) {
+        for y in &mut *columns {
+            *y += match *y {
+                ..=-1 => 1,
+                0..=15 => *y + 1,
+                _ => 8,
+            };
+        }
+        frames += 1;
+    }
+    frames
+}
+
 impl Game {
+    /// A tic, with the fatal errors of what it or an act before it plays.
+    fn sounding_ticker(&mut self) -> Result<(), Stop> {
+        let result = self.ticker();
+        self.sound.check()?;
+        result
+    }
+
     /// `do_act`
     fn act(&mut self, act: Act) -> Result<(), Stop> {
         if self.gamestate != GameState::Level {
@@ -290,7 +364,13 @@ mod tests {
         // The first tic is not drawn. The second is, and nothing has a picture
         // here, not even the weapon. Its line is not written.
         let mut out = String::new();
-        let stop = run_tics(&mut game, &mut renderer, 5, &[], &mut out).unwrap_err();
+        let script = Script {
+            tics: 5,
+            demo: Vec::new(),
+            acts: Vec::new(),
+        };
+        let stop =
+            run_frames(&mut game, &mut renderer, Output::State, &script, &mut out).unwrap_err();
         assert!(matches!(&stop, Stop::Fatal(why) if why.contains("invalid sprite frame")));
         assert_eq!(game.ending(stop), Stop::Quit);
         assert_eq!((game.leveltime, out.as_str()), (2, ""));

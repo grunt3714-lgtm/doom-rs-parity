@@ -11,10 +11,10 @@ use crate::{
     info::*,
     items::PW_IRONFEET,
     plats::{PlatKind, MAXPLATS},
+    sound::SoundOrigin,
     sounds::SFX_SWTCHN,
     stop::Stop,
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
 };
 
 const STROBEBRIGHT: i32 = 5;
@@ -379,9 +379,8 @@ impl Game {
                 ButtonPart::Middle => &mut side.midtexture,
                 ButtonPart::Bottom => &mut side.bottomtexture,
             } = button.texture;
-            let origin = SoundOrigin::Sector(line.frontsector);
+            self.start_sound(SoundOrigin::Button(i), SFX_SWTCHN);
             self.buttons[i] = None;
-            self.start_sound(origin, SFX_SWTCHN);
         }
     }
 

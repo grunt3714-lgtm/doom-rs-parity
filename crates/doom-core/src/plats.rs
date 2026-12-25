@@ -4,10 +4,10 @@ use crate::{
     fixed::{Fixed, FRACUNIT},
     floors::{Plane, Step},
     game::{Game, TICRATE},
+    sound::SoundOrigin,
     sounds::{SFX_PSTART, SFX_PSTOP, SFX_STNMOV},
     stop::Stop,
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
 };
 
 const PLATSPEED: Fixed = FRACUNIT;

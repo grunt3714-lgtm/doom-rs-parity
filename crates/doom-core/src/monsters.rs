@@ -8,13 +8,13 @@ use crate::{
     game::{Game, GameMode},
     info::*,
     level::{MAPBLOCKSHIFT, MAXRADIUS},
+    sound::SoundOrigin,
     sounds::*,
     stop::Stop,
     tables::{
         finecosine, point_to_angle2, Angle, ANG180, ANG270, ANG90, ANGLETOFINESHIFT, FINESINE,
     },
     thinker::ThinkerId,
-    unported::SoundOrigin,
 };
 
 /// `TRACEANGLE`: how fast a revenant's missile turns.

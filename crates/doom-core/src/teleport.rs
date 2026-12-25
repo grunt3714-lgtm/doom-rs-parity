@@ -3,11 +3,11 @@
 use crate::{
     game::Game,
     info::{MF_MISSILE, MT_TELEPORTMAN, MT_TFOG},
+    sound::SoundOrigin,
     sounds::SFX_TELEPT,
     stop::Stop,
     tables::{finecosine, ANGLETOFINESHIFT, FINESINE},
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
 };
 
 impl Game {

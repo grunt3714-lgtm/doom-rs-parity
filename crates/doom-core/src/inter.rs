@@ -10,12 +10,12 @@ use crate::{
     info::*,
     items::*,
     mobj::ONFLOORZ,
+    sound::SoundOrigin,
     sounds::{SFX_GETPOW, SFX_ITEMUP, SFX_WPNUP},
     stop::Stop,
     strings::*,
     tables::{finecosine, point_to_angle2, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::ThinkerId,
-    unported::SoundOrigin,
 };
 
 /// `MAXHEALTH`: the most that a stimpack or a medikit gives.

@@ -1,16 +1,29 @@
 //! What comes after a level (`G_DoCompleted` and what follows it in
 //! `g_game.c`): the statistics (`wi_stuff.c`) and the story texts
-//! (`f_finale.c`), as far as they decide when the game goes on, and where. How
-//! they look and sound is not ported yet.
+//! (`f_finale.c`), as far as they decide when the game goes on, and where, and
+//! how they sound. How they look, and what comes after the last text, is not
+//! ported yet.
 
 use crate::{
     game::{Game, GameAction, GameMode, GameState, BT_ATTACK, BT_USE, TICRATE},
     info::MF_SHADOW,
+    random::Random,
+    sound::SoundOrigin,
+    sounds::*,
     stop::Stop,
+    strings::{E1TEXT, E2TEXT, E3TEXT, E4TEXT},
 };
 
 /// `SHOWNEXTLOCDELAY`: seconds that the map with the next level stays.
 const SHOWNEXTLOCDELAY: i32 = 4;
+
+/// `TEXTSPEED` and `TEXTWAIT`: tics for a letter of a story text, and after it.
+const TEXTSPEED: usize = 3;
+const TEXTWAIT: usize = 250;
+
+/// `NUMANIMS` for the maps of the first three episodes, but only of the
+/// pictures on them that start to move at a random time.
+const RANDOM_ANIMS: [usize; 3] = [10, 0, 6];
 
 /// `pars`: the seconds that the levels of the first three episodes should take.
 const PARS: [[i32; 9]; 3] = [
@@ -40,6 +53,10 @@ enum Stage {
 #[derive(Debug, Clone)]
 pub struct Intermission {
     stage: Stage,
+    /// `bcnt`: tics since the start.
+    tics: i32,
+    /// How many numbers the moving pictures take when a map is shown.
+    random_anims: usize,
     /// `acceleratestage`: the player does not want to wait.
     hurry: bool,
     /// `cnt`: tics left of the stage.
@@ -68,13 +85,22 @@ impl Intermission {
         self.count = count;
     }
 
-    /// `WI_updateStats`
-    fn count_stats(&mut self, commercial: bool) {
+    /// `WI_initAnimatedBack`, as far as others notice it.
+    fn start_anims(&self, random: &mut Random) {
+        (0..self.random_anims).for_each(|_| _ = random.m_random());
+    }
+
+    /// `WI_updateStats`. The sounds that are heard go to `sounds`.
+    fn count_stats(&mut self, commercial: bool, random: &mut Random, sounds: &mut Vec<i32>) {
         if self.hurry && self.step != 10 {
             // All at once.
             self.hurry = false;
             self.parts.iter_mut().chain(&mut self.times).for_each(|n| n.0 = n.1);
             self.step = 10;
+            sounds.push(SFX_BAREXP);
+        }
+        if matches!(self.step, 2 | 4 | 6 | 8) && self.tics & 3 == 0 {
+            sounds.push(SFX_PISTOL);
         }
         let done = match self.step {
             2 | 4 | 6 => count_up(&mut self.parts[self.step / 2 - 1], 2),
@@ -83,8 +109,16 @@ impl Intermission {
                 // Both go on until both are done.
                 count_up(time, 3) & count_up(par, 3)
             }
-            10 if self.hurry && commercial => return self.show(Stage::NoState, 10),
-            10 if self.hurry => return self.show(Stage::ShowNextLoc, SHOWNEXTLOCDELAY * TICRATE),
+            10 if self.hurry => {
+                sounds.push(SFX_SGCOCK);
+                if commercial {
+                    self.show(Stage::NoState, 10);
+                } else {
+                    self.show(Stage::ShowNextLoc, SHOWNEXTLOCDELAY * TICRATE);
+                    self.start_anims(random);
+                }
+                return;
+            }
             10 => false,
             _ => {
                 self.pause -= 1;
@@ -94,13 +128,16 @@ impl Intermission {
                 self.pause == TICRATE
             }
         };
+        if done && self.step % 2 == 0 {
+            sounds.push(SFX_BAREXP);
+        }
         self.step += usize::from(done);
     }
 
     /// `WI_Ticker`, after the buttons. Whether the next level can start.
-    fn think(&mut self, commercial: bool) -> bool {
+    fn think(&mut self, commercial: bool, random: &mut Random, sounds: &mut Vec<i32>) -> bool {
         if self.stage == Stage::StatCount {
-            self.count_stats(commercial);
+            self.count_stats(commercial, random, sounds);
             return false;
         }
         self.count -= 1;
@@ -171,8 +208,11 @@ impl Game {
             (-1, count.wrapping_mul(100) / total)
         };
         // `WI_Start`
-        self.intermission = Some(Intermission {
+        let map = usize::try_from(self.episode - 1).ok().filter(|_| !commercial);
+        let intermission = Intermission {
             stage: Stage::StatCount,
+            tics: 0,
+            random_anims: map.and_then(|map| RANDOM_ANIMS.get(map)).copied().unwrap_or(0),
             hurry: false,
             count: 0,
             step: 1,
@@ -183,12 +223,22 @@ impl Game {
                 percent(p.secretcount, self.total_secret),
             ],
             times: [(-1, self.leveltime / TICRATE), (-1, par)],
-        });
+        };
+        intermission.start_anims(&mut self.random);
+        self.intermission = Some(intermission);
         self.gamestate = GameState::Intermission;
     }
 
     /// `WI_Ticker`
     pub(crate) fn intermission_ticker(&mut self) {
+        let commercial = self.mode == GameMode::Commercial;
+        if let Some(intermission) = &mut self.intermission {
+            intermission.tics = intermission.tics.wrapping_add(1);
+            if intermission.tics == 1 {
+                self.change_music(if commercial { MUS_DM2INT } else { MUS_INTER }, true);
+            }
+        }
+
         // `WI_checkForAccelerate`
         let player = &mut self.player;
         let buttons = player.cmd.buttons;
@@ -196,12 +246,15 @@ impl Game {
         let pressed = (attack && !player.attackdown) || (usage && !player.usedown);
         (player.attackdown, player.usedown) = (attack, usage);
 
-        let commercial = self.mode == GameMode::Commercial;
+        let mut sounds = Vec::new();
         if let Some(intermission) = &mut self.intermission {
             intermission.hurry |= pressed;
-            if intermission.think(commercial) {
+            if intermission.think(commercial, &mut self.random, &mut sounds) {
                 self.world_done();
             }
+        }
+        for sound in sounds {
+            self.start_sound(SoundOrigin::Nowhere, sound);
         }
     }
 
@@ -228,6 +281,8 @@ impl Game {
     pub(crate) fn start_finale(&mut self) {
         self.action = GameAction::Nothing;
         self.gamestate = GameState::Finale;
+        let commercial = self.mode == GameMode::Commercial;
+        self.change_music(if commercial { MUS_READ_M } else { MUS_VICTOR }, true);
         self.finalecount = 0;
     }
 
@@ -235,10 +290,26 @@ impl Game {
     /// level, where the cast comes. The other games stay here for ever.
     pub(crate) fn finale_ticker(&mut self) {
         let skips = self.finalecount > 50 && self.player.cmd.buttons != 0;
-        if self.mode == GameMode::Commercial && skips && self.map != 30 {
-            self.action = GameAction::WorldDone;
+        let commercial = self.mode == GameMode::Commercial;
+        if commercial && skips {
+            if self.map == 30 {
+                self.text_over = true;
+            } else {
+                self.action = GameAction::WorldDone;
+            }
         }
         self.finalecount = self.finalecount.wrapping_add(1);
+
+        if !commercial {
+            let text = match self.episode {
+                1 => E1TEXT,
+                2 => E2TEXT,
+                3 => E3TEXT,
+                _ => E4TEXT,
+            };
+            let tics = self.defs.strings.get(text).len() * TEXTSPEED + TEXTWAIT;
+            self.text_over |= self.finalecount as usize > tics;
+        }
     }
 }
 

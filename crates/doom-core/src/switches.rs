@@ -7,12 +7,12 @@ use crate::{
     game::{Game, GameMode},
     level::ML_SECRET,
     plats::PlatKind,
+    sound::SoundOrigin,
     sounds::{SFX_SWTCHN, SFX_SWTCHX},
     spec::{Button, ButtonPart, DoorKind},
     stop::Stop,
     textures::Textures,
     thinker::ThinkerId,
-    unported::SoundOrigin,
 };
 
 /// `BUTTONTIME`: how long a switch stays pressed.

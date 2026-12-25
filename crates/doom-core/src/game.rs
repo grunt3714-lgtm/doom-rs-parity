@@ -15,6 +15,7 @@ use crate::{
     movement::Move,
     plats::MAXPLATS,
     random::Random,
+    sound::Sound,
     spec::{Button, MAXBUTTONS},
     stop::Stop,
     switches::init_switches,
@@ -229,6 +230,9 @@ pub struct Game {
     pub respawn: bool,
 
     pub gamestate: GameState,
+    /// `wipegamestate`: what the last frame showed. When it is something else
+    /// the screen melts, and also when it is unknown.
+    pub shown: Option<GameState>,
     pub action: GameAction,
     /// The demo that is played, if there is one.
     pub demo: Option<Demo>,
@@ -238,6 +242,7 @@ pub struct Game {
     pub turbodetected: bool,
 
     pub random: Random,
+    pub sound: Sound,
     pub skill: i32,
     pub episode: i32,
     pub map: i32,
@@ -294,6 +299,9 @@ pub struct Game {
     pub intermission: Option<Intermission>,
     /// `finalecount`: how long the story text has been there.
     pub finalecount: i32,
+    /// The last text is over: a picture (`F_STAGE_ARTSCREEN`) or the cast
+    /// should follow, but neither is ported yet.
+    pub text_over: bool,
 }
 
 impl Game {
@@ -316,12 +324,14 @@ impl Game {
             fast: false,
             respawn: false,
             gamestate: GameState::DemoScreen,
+            shown: Some(GameState::DemoScreen),
             action: GameAction::Nothing,
             demo: None,
             gametic: 0,
             paused: false,
             turbodetected: false,
             random: Random::default(),
+            sound: Sound::default(),
             skill: SK_BABY,
             episode: 0,
             map: 0,
@@ -354,6 +364,7 @@ impl Game {
             next_map: 1,
             intermission: None,
             finalecount: 0,
+            text_over: false,
         })
     }
 
@@ -372,6 +383,10 @@ impl Game {
             _ => map.clamp(1, 9),
         };
         self.demo = None;
+        if self.paused {
+            self.paused = false;
+            self.sound.resume();
+        }
         self.random.clear();
         self.respawn_monsters = skill == SK_NIGHTMARE || self.respawn;
         self.set_monster_speed(skill);
@@ -417,6 +432,9 @@ impl Game {
     pub fn load_level(&mut self) -> Result<(), Stop> {
         let sky = self.defs.strings.get("F_SKY1");
         self.sky_flat = self.flats.num_for_name(&self.wad, sky)?;
+        if self.shown == Some(GameState::Level) {
+            self.shown = None;
+        }
         self.gamestate = GameState::Level;
         self.turbodetected = false;
         if self.player.state == PlayerState::Dead {
@@ -431,6 +449,7 @@ impl Game {
         self.player.secretcount = 0;
         self.player.viewz = 1;
         self.leveltime = 0;
+        self.start_level_sound();
         self.thinkers = Thinkers::default();
 
         let name = match self.mode {

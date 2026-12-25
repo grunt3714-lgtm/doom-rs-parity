@@ -7,11 +7,11 @@ use crate::{
     game::{Game, GameMode, PlayerState, CF_NOMOMENTUM, SK_BABY, SK_NIGHTMARE, TICRATE},
     info::*,
     level::MapThing,
+    sound::SoundOrigin,
     sounds::{SFX_OOF, SFX_TELEPT},
     stop::Stop,
     tables::{finecosine, point_to_angle2, Angle, ANG45, ANGLETOFINESHIFT, FINESINE},
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
 };
 
 /// `ONFLOORZ`: as a height, "on the floor".

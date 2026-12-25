@@ -46,6 +46,7 @@ pub mod render;
 mod sight;
 mod sim;
 mod snd;
+pub mod sound;
 pub mod sounds;
 pub mod spec;
 pub mod sprites;
@@ -57,7 +58,6 @@ mod teleport;
 pub mod textures;
 pub mod thinker;
 pub mod tick;
-pub mod unported;
 mod user;
 pub mod video;
 mod view;
@@ -92,9 +92,9 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "mus" => mus::run(case),
         "opl" => opl::run(case),
         "snd" => snd::run(case, load),
-        "sim" => sim::run(case, load),
+        "sim" => sim::run(sim::Output::State, case, load),
         "video" => Err(Failure::NotImplemented("video")),
-        "audio" => Err(Failure::NotImplemented("audio")),
+        "audio" => sim::run(sim::Output::Sound, case, load),
         "full" => Err(Failure::NotImplemented("full")),
         other => Err(Failure::Bad(format!("unknown mode {other}"))),
     }

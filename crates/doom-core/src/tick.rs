@@ -136,14 +136,25 @@ impl Game {
         let buttons = self.player.cmd.buttons;
         if buttons & BT_SPECIAL != 0 {
             match buttons & BT_SPECIALMASK {
-                BTS_PAUSE => self.paused = !self.paused,
+                BTS_PAUSE => {
+                    self.paused = !self.paused;
+                    if self.paused {
+                        self.sound.pause();
+                    } else {
+                        self.sound.resume();
+                    }
+                }
                 BTS_SAVEGAME => self.action = GameAction::SaveGame,
                 _ => {}
             }
         }
 
         match self.gamestate {
-            GameState::Level => self.level_ticker()?,
+            GameState::Level => {
+                self.level_ticker()?;
+                // `ST_Ticker` takes one for the player's face.
+                self.random.m_random();
+            }
             GameState::Intermission => self.intermission_ticker(),
             GameState::Finale => self.finale_ticker(),
             GameState::DemoScreen => return Stop::unported("D_PageTicker"),
