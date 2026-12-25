@@ -656,9 +656,11 @@ mod tests {
             assert_eq!(r.drawsegs.len(), usize::from(seen));
 
             let at = |x: usize, y: usize| screen[y * WIDTH + x];
-            // The sky above it starts at the edge of the view, not of the screen.
+            // The floor is sky too, so it is the ceiling's visplane, and its
+            // rows replace the ceiling's. It ends with the view.
             let sky = if seen { 7 } else { 0 };
-            assert_eq!([at(15, 12), at(160, 12), at(160, 11)], [0, sky, 0]);
+            assert_eq!([at(15, 155), at(160, 155), at(160, 156)], [0, sky, 0]);
+            assert_eq!(at(160, 12), 0);
         }
     }
 
