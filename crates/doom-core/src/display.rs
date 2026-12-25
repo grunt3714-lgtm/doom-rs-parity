@@ -120,7 +120,7 @@ impl Display {
             GameState::Intermission => stats_screen::draw(game, &mut self.screen)?,
             GameState::Finale => {
                 finale::draw(game, &self.font, &self.renderer, &mut self.screen)?;
-            },
+            }
             GameState::DemoScreen => return Stop::unported("D_PageDrawer"),
         }
         if state != GameState::Level && self.old_state != Some(state) {
