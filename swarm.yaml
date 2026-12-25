@@ -481,14 +481,6 @@ tasks:
       statement: "Port ref/chocolate-doom/src/i_oplmusic.c, src/midifile.c, opl/opl.c, opl/opl_queue.c and opl/opl_sdl.c. Implement the music directives of mode `snd`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh music snd`. Too big for one sitting: propose a split."
       checks: [music]
       blocked_by: [mus, opl, tables]
-    - id: mix
-      title: "Mix effects and music"
-      kind: port
-      level: 1
-      points: 10
-      statement: "Make effects and music work together in mode `snd`, with the original's clamping. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh mix snd`. Too big for one sitting: propose a split."
-      checks: [mix]
-      blocked_by: [sfx, music]
     - id: sim-idle
       title: "Run the world with a player standing still"
       kind: port
@@ -584,7 +576,7 @@ tasks:
       points: 90
       statement: "Port ref/chocolate-doom/src/doom/s_sound.c and the order in which the frame loop updates sound. Implement mode `audio`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh play audio`. Too big for one sitting: propose a split."
       checks: [audio_play]
-      blocked_by: [mix, sim-play]
+      blocked_by: [sim-play]
     - id: audio-keys
       title: "Sound of menus, pausing and music changes"
       kind: port
