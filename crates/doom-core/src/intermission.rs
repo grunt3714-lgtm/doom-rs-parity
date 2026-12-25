@@ -10,7 +10,8 @@ use crate::{
     info::MF_SHADOW,
     sound::SoundOrigin,
     sounds::{
-        MUS_DM2INT, MUS_INTER, MUS_READ_M, MUS_VICTOR, SFX_BAREXP, SFX_PISTOL, SFX_SGCOCK,
+        MUS_DM2INT, MUS_INTER, MUS_READ_M, MUS_VICTOR, SFX_BAREXP, SFX_PISTOL, SFX_PLDETH,
+        SFX_SGCOCK,
     },
     stats_screen::AnimState,
     stop::Stop,
@@ -86,6 +87,25 @@ pub struct Intermission {
     pub(crate) parts: [(i32, i32); 3],
     /// `cnt_time` and `cnt_par`, in seconds, and what they count up to.
     pub(crate) times: [(i32, i32); 2],
+    /// The same for a game of more players, in place of `parts` and `times`.
+    pub(crate) net: Option<NetStats>,
+}
+
+/// The statistics of a game of more players.
+#[derive(Debug, Clone, Default)]
+pub struct NetStats {
+    /// Each player's number, `cnt_kills`, `cnt_items`, `cnt_secret` and
+    /// `cnt_frags`, and what they count up to.
+    pub(crate) rows: Vec<(usize, [(i32, i32); 4])>,
+    /// `dofrags`: somebody killed somebody else, or died by an accident.
+    pub(crate) frags: bool,
+}
+
+impl NetStats {
+    /// Counts on by `step` in one column, for all. Whether all are done.
+    fn count_up(&mut self, column: usize, step: i32) -> bool {
+        self.rows.iter_mut().fold(true, |done, (_, row)| count_up(&mut row[column], step) & done)
+    }
 }
 
 /// Counts on by `step`. Whether the number is at its end.
@@ -110,6 +130,8 @@ impl Intermission {
             // All at once.
             self.hurry = false;
             self.parts.iter_mut().chain(&mut self.times).for_each(|n| n.0 = n.1);
+            let rows = self.net.iter_mut().flat_map(|net| &mut net.rows);
+            rows.flat_map(|(_, row)| row).for_each(|n| n.0 = n.1);
             self.step = 10;
             sounds[0] = Some(SFX_BAREXP);
         }
@@ -118,7 +140,12 @@ impl Intermission {
             sounds[0] = Some(SFX_PISTOL);
         }
         let done = match self.step {
+            2 | 4 | 6 if self.net.is_some() => {
+                let column = self.step / 2 - 1;
+                self.net.as_mut().is_some_and(|net| net.count_up(column, 2))
+            }
             2 | 4 | 6 => count_up(&mut self.parts[self.step / 2 - 1], 2),
+            8 if self.net.is_some() => self.net.as_mut().is_some_and(|net| net.count_up(3, 1)),
             8 => {
                 let [time, par] = &mut self.times;
                 // Both go on until both are done.
@@ -144,9 +171,13 @@ impl Intermission {
             }
         };
         if counts && done {
-            sounds[1] = Some(SFX_BAREXP);
+            let frags = self.net.is_some() && self.step == 8;
+            sounds[1] = Some(if frags { SFX_PLDETH } else { SFX_BAREXP });
         }
         self.step += usize::from(done);
+        if done && self.step == 7 && self.net.as_ref().is_some_and(|net| !net.frags) {
+            self.step = 9;
+        }
         sounds
     }
 
@@ -178,7 +209,7 @@ impl Game {
     fn player_finish_level(&mut self) {
         let mo = self.player_mo();
         self.thinkers[mo].flags &= !MF_SHADOW;
-        let player = &mut self.player;
+        let player = &mut self.players[self.who];
         player.powers = Default::default();
         player.cards = Default::default();
         player.extralight = 0;
@@ -190,7 +221,9 @@ impl Game {
     /// `G_DoCompleted`: the level is over.
     pub(crate) fn do_completed(&mut self) -> Result<(), Stop> {
         self.action = GameAction::Nothing;
-        self.player_finish_level();
+        for who in self.who_plays() {
+            self.as_player(who, Game::player_finish_level);
+        }
         if self.automap.active {
             self.stop_automap()?;
         }
@@ -200,7 +233,9 @@ impl Game {
             return Ok(());
         }
         if !commercial && self.map == 9 {
-            self.player.didsecret = true;
+            for player in &mut self.players {
+                player.didsecret = true;
+            }
         }
 
         self.next_map = match (commercial, self.secret_exit, self.map) {
@@ -230,11 +265,29 @@ impl Game {
             // The fourth episode has none, and gets the wrong ones.
             _ => par(&CPARS, self.map),
         };
-        let p = &self.player;
+        let p = &self.players[self.who];
         let percent = |count: i32, total: i32| {
             let total = if total == 0 { 1 } else { total };
             (-1, count.wrapping_mul(100) / total)
         };
+        let net = self.netgame.then(|| {
+            let row = |who: usize| {
+                let p = &self.players[who];
+                let others = self.who_plays().filter(|&i| i != who).map(|i| p.frags[i]);
+                // `WI_fragSum`
+                let frags = others.fold(0, i32::wrapping_add).wrapping_sub(p.frags[who]);
+                let parts = [
+                    percent(p.killcount, self.total_kills),
+                    percent(p.itemcount, self.total_items),
+                    percent(p.secretcount, self.total_secret),
+                    (0, frags),
+                ];
+                (who, parts.map(|(_, end)| (0, end)))
+            };
+            let rows: Vec<_> = self.who_plays().map(row).collect();
+            let frags = rows.iter().fold(0_i32, |sum, (_, row)| sum.wrapping_add(row[3].1)) != 0;
+            NetStats { rows, frags }
+        });
         // `WI_Start`
         let mut intermission = Intermission {
             episode: (!commercial).then_some(self.episode as usize - 1),
@@ -256,6 +309,7 @@ impl Game {
                 percent(p.secretcount, self.total_secret),
             ],
             times: [(-1, self.leveltime / TICRATE), (-1, par)],
+            net,
         };
         intermission.start_anims(&mut self.random);
         self.intermission = Some(intermission);
@@ -267,11 +321,14 @@ impl Game {
     /// `WI_Ticker`
     pub(crate) fn intermission_ticker(&mut self) {
         // `WI_checkForAccelerate`
-        let player = &mut self.player;
-        let buttons = player.cmd.buttons;
-        let (attack, usage) = (buttons & BT_ATTACK != 0, buttons & BT_USE != 0);
-        let pressed = (attack && !player.attackdown) || (usage && !player.usedown);
-        (player.attackdown, player.usedown) = (attack, usage);
+        let mut pressed = false;
+        for who in self.who_plays() {
+            let player = &mut self.players[who];
+            let buttons = player.cmd.buttons;
+            let (attack, usage) = (buttons & BT_ATTACK != 0, buttons & BT_USE != 0);
+            pressed |= (attack && !player.attackdown) || (usage && !player.usedown);
+            (player.attackdown, player.usedown) = (attack, usage);
+        }
 
         let commercial = self.mode == GameMode::Commercial;
         let Some(intermission) = &mut self.intermission else {
@@ -301,7 +358,7 @@ impl Game {
     /// `G_WorldDone`: a story text comes before some levels of DOOM II.
     fn world_done(&mut self) {
         self.action = GameAction::WorldDone;
-        self.player.didsecret |= self.secret_exit;
+        self.players[self.who].didsecret |= self.secret_exit;
         let has_text = match self.map {
             6 | 11 | 20 | 30 => true,
             15 | 31 => self.secret_exit,
@@ -337,7 +394,9 @@ impl Game {
     /// picture after the text.
     pub(crate) fn finale_ticker(&mut self) {
         let commercial = self.mode == GameMode::Commercial;
-        if commercial && self.finalecount > 50 && self.player.cmd.buttons != 0 {
+        // Even the last command of a player who is gone counts.
+        let pressed = self.players.iter().any(|p| p.cmd.buttons != 0);
+        if commercial && self.finalecount > 50 && pressed {
             if self.map == 30 {
                 self.start_cast();
             } else {
@@ -370,13 +429,13 @@ mod tests {
     fn tics(buttons_at: &[i32]) -> i32 {
         let mut g = room(0, &[PLAYER]);
         g.init_new(2, 1, 1).unwrap();
-        (g.total_kills, g.player.killcount) = (4, 2);
+        (g.total_kills, g.players[g.who].killcount) = (4, 2);
         g.leveltime = 100 * TICRATE;
         g.exit_level();
         g.do_completed().unwrap();
         assert_eq!((g.gamestate, g.next_map), (GameState::Intermission, 2));
         for tic in 1.. {
-            g.player.cmd.buttons = if buttons_at.contains(&tic) { BT_USE } else { 0 };
+            g.players[g.who].cmd.buttons = if buttons_at.contains(&tic) { BT_USE } else { 0 };
             g.intermission_ticker();
             if g.action == GameAction::WorldDone {
                 return tic;
@@ -403,12 +462,12 @@ mod tests {
     fn the_last_level_of_an_episode_ends_in_the_finale() {
         let mut g = room(0, &[PLAYER]);
         g.init_new(2, 1, 1).unwrap();
-        g.player.cards[1] = true;
+        g.players[g.who].cards[1] = true;
         g.map = 8;
         g.do_completed().unwrap();
-        assert_eq!((g.action, g.player.cards[1]), (GameAction::Victory, false));
+        assert_eq!((g.action, g.players[g.who].cards[1]), (GameAction::Victory, false));
         g.start_finale();
-        g.player.cmd.buttons = BT_USE;
+        g.players[g.who].cmd.buttons = BT_USE;
         (0..99).for_each(|_| g.finale_ticker());
         assert_eq!((g.gamestate, g.action), (GameState::Finale, GameAction::Nothing));
     }
@@ -421,7 +480,7 @@ mod tests {
         assert!(!g.intermission.as_ref().unwrap().pointer_on);
         // The numbers at once, the map, the moment after it.
         for buttons in [0, BT_USE, 0, BT_USE, 0, BT_USE] {
-            g.player.cmd.buttons = buttons;
+            g.players[g.who].cmd.buttons = buttons;
             g.intermission_ticker();
         }
         // The original does not take it away before the next map.

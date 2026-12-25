@@ -3,6 +3,7 @@
 //! `r_things.c`).
 
 use super::{
+    beyond::AFTER_FINETANGENT,
     draw::{Paint, WallColumn},
     Renderer, Room, LIGHTSCALESHIFT, MAXLIGHTSCALE,
 };
@@ -625,11 +626,12 @@ impl Renderer {
     }
 }
 
-/// `finetangent`. At the edge of a wall seen from very close the direction can
-/// be just outside the table. The original then reads what the compiler put
-/// next to it; here that is 0, like other memory nobody wrote.
+/// `finetangent`, and what the original reads past its end.
 fn tangent(angle: usize) -> Fixed {
-    FINETANGENT.get(angle).copied().unwrap_or(0)
+    match FINETANGENT.get(angle) {
+        Some(&tangent) => tangent,
+        None => AFTER_FINETANGENT[angle - FINETANGENT.len()] as Fixed,
+    }
 }
 
 impl Wall {
@@ -639,5 +641,20 @@ impl Wall {
             || self.toptexture != 0
             || self.bottomtexture != 0
             || self.maskedtexturecol.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tangents_go_on_behind_the_table() {
+        assert_eq!(tangent(4095), 170_910_304);
+        // The text of a message, "Disconnected from server".
+        let text: Vec<u8> = (4096..4100).flat_map(|n| tangent(n).to_le_bytes()).collect();
+        assert_eq!(text, b"Disconnected fro");
+        // Every fine angle has a number.
+        assert_eq!(FINETANGENT.len() + AFTER_FINETANGENT.len(), 1 << (32 - ANGLETOFINESHIFT));
     }
 }

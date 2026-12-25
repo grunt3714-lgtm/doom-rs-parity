@@ -178,7 +178,7 @@ impl Display {
         }
         let help_is_gone = self.help_was_on && !self.help;
         let refresh = wipe || (!fullscreen && self.fullscreen) || help_is_gone;
-        if let Some(palette) = game.status.new_palette(&game.player) {
+        if let Some(palette) = game.status.new_palette(&game.players[game.shown]) {
             self.set_palette(&game.wad, palette, game.menu.gamma)?;
         }
         self.status.draw(game, &mut self.screen, !fullscreen || on_map, refresh)?;

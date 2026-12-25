@@ -1,4 +1,4 @@
-//! The status bar (`st_stuff.c`, `st_lib.c`), for one player: what the face
+//! The status bar (`st_stuff.c`, `st_lib.c`), of one player: what the face
 //! does in each tic, the numbers and keys, and the colour flashes of the whole
 //! screen.
 
@@ -106,7 +106,7 @@ impl Game {
             facecount: old.facecount,
             priority: old.priority,
             lastattackdown: old.lastattackdown,
-            oldweaponsowned: self.player.weaponowned,
+            oldweaponsowned: self.players[self.shown].weaponowned,
             ..Status::default()
         };
     }
@@ -114,19 +114,19 @@ impl Game {
     /// `ST_Ticker`
     pub(crate) fn status_ticker(&mut self) {
         let random = self.random.m_random();
-        let player = &self.player;
+        let player = &self.players[self.shown];
         for (i, key) in self.status.keyboxes.iter_mut().enumerate() {
             // A skull hides a card.
             *key = [i + 3, i].into_iter().find(|&card| player.cards[card]);
         }
         self.update_face(random);
-        self.status.oldhealth = self.player.health;
+        self.status.oldhealth = self.players[self.shown].health;
     }
 
     /// `ST_updateFaceWidget`: dead > evil grin > turned head > straight ahead
     fn update_face(&mut self, random: i32) {
         let bad_guy_at = self.attacker_position();
-        let (player, st) = (&self.player, &mut self.status);
+        let (player, st) = (&self.players[self.shown], &mut self.status);
         let pain = pain_offset(player.health);
         let ouch = player.health.wrapping_sub(st.oldhealth) > MUCHPAIN;
 
@@ -203,7 +203,7 @@ impl Game {
     /// Where the thing is that did the last damage, if it was another one. A
     /// lost soul is gone when it has died; then this is where it was last.
     fn attacker_position(&self) -> Option<(Fixed, Fixed)> {
-        let player = &self.player;
+        let player = &self.players[self.shown];
         // Without damage in this level it can be a thing of the last one.
         let hurt = player.damagecount != 0 && player.attacker != player.mo;
         let mo = &self.thinkers[player.attacker.filter(|_| hurt)?];
@@ -344,6 +344,12 @@ impl StatusPics {
         if refresh {
             // `ST_refreshBackground`
             video::draw_patch(&mut self.backing, 0, 0, Patch::new(wad.lump(self.bar)?))?;
+            if game.netgame {
+                // The colour behind the face. It is the first player's for all, as
+                // the original chose it before the demo started.
+                let back = wad.lump_by_name("STFB0")?;
+                video::draw_patch(&mut self.backing, 143, 0, Patch::new(back))?;
+            }
             let size = (WIDTH as i32, ST_HEIGHT as i32);
             video::copy_rect(&self.backing, (0, 0), size, screen, (0, ST_Y))?;
         }
@@ -353,7 +359,7 @@ impl StatusPics {
             screen,
             refresh,
         };
-        let (player, st) = (&game.player, &mut game.status);
+        let (player, st) = (&game.players[game.shown], &mut game.status);
 
         // `ST_drawWidgets`
         let ammo = game.defs.weaponinfo[player.readyweapon].ammo;
@@ -499,7 +505,7 @@ mod tests {
         // `M_Random` gives 8, and 17 tics later 27.
         assert_eq!(face(&mut g), 8 % 3);
         assert!((0..16).all(|_| face(&mut g) == 8 % 3));
-        g.player.health = 50;
+        g.players[g.who].health = 50;
         let mut random = crate::random::Random::default();
         let next = (0..18).map(|_| random.m_random()).last().unwrap();
         assert_eq!(face(&mut g), 2 * FACESTRIDE + next % 3);
@@ -509,15 +515,15 @@ mod tests {
     fn important_faces_go_first() {
         let mut g = playing();
         face(&mut g);
-        g.player.powers[PW_INVULNERABILITY] = 1;
+        g.players[g.who].powers[PW_INVULNERABILITY] = 1;
         assert_eq!(face(&mut g), GODFACE);
         // Hurt by nobody, or by the player's own rocket.
-        g.player.damagecount = 9;
-        g.player.attacker = g.player.mo;
+        g.players[g.who].damagecount = 9;
+        g.players[g.who].attacker = g.players[g.who].mo;
         assert_eq!(face(&mut g), RAMPAGEOFFSET);
         // The imp stands ahead, and then the player turns.
         let me = g.player_mo();
-        g.player.attacker = g.level.sectors[0].thinglist;
+        g.players[g.who].attacker = g.level.sectors[0].thinglist;
         for (angle, expected) in [
             (ANG90, RAMPAGEOFFSET),
             (0, TURNOFFSET + 1),
@@ -528,24 +534,24 @@ mod tests {
             assert_eq!(face(&mut g), expected);
         }
         // Gone, but not forgotten.
-        g.thinkers.remove(g.player.attacker.unwrap());
+        g.thinkers.remove(g.players[g.who].attacker.unwrap());
         g.status.priority = 0;
         assert_eq!(face(&mut g), TURNOFFSET);
         // Only a gain of health hurts this much: a bug of the original.
         g.status.priority = 0;
         g.status.oldhealth = 50;
         assert_eq!(face(&mut g), OUCHOFFSET);
-        g.player.bonuscount = 6;
-        g.player.weaponowned[WP_SHOTGUN] = true;
+        g.players[g.who].bonuscount = 6;
+        g.players[g.who].weaponowned[WP_SHOTGUN] = true;
         assert_eq!(face(&mut g), EVILGRINOFFSET);
-        g.player.health = 0;
+        g.players[g.who].health = 0;
         assert_eq!(face(&mut g), DEADFACE);
     }
 
     #[test]
     fn firing_for_two_seconds_shows() {
         let mut g = playing();
-        g.player.attackdown = true;
+        g.players[g.who].attackdown = true;
         let tics = (0..).find(|_| face(&mut g) == RAMPAGEOFFSET).unwrap();
         assert_eq!(tics, RAMPAGEDELAY);
         // It stays, and goes on in the next level.
@@ -556,7 +562,7 @@ mod tests {
     #[test]
     fn a_skull_hides_a_card() {
         let mut g = playing();
-        g.player.cards = [true, false, true, true, false, false];
+        g.players[g.who].cards = [true, false, true, true, false, false];
         g.status_ticker();
         assert_eq!(g.status.keyboxes, [Some(3), None, Some(2)]);
     }

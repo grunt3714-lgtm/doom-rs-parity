@@ -1,10 +1,10 @@
-//! The pictures between two levels (`wi_stuff.c`), for one player: the map
+//! The pictures between two levels (`wi_stuff.c`): the map
 //! with what moves on it, the statistics and the names of the levels. When they
 //! come and go is in `intermission`.
 
 use crate::{
     game::{Game, TICRATE},
-    intermission::{Intermission, Stage},
+    intermission::{Intermission, NetStats, Stage},
     random::Random,
     video::{self, Patch, HEIGHT, WIDTH},
 };
@@ -12,6 +12,9 @@ use crate::{
 const WI_TITLEY: i32 = 2;
 const SP_STATSX: i32 = 50;
 const SP_STATSY: i32 = 50;
+const NG_STATSY: i32 = 50;
+const NG_SPACINGX: i32 = 64;
+const WI_SPACINGY: i32 = 33;
 const SP_TIMEX: i32 = 16;
 const SP_TIMEY: i32 = HEIGHT as i32 - 32;
 const SCREENWIDTH: i32 = WIDTH as i32;
@@ -191,7 +194,10 @@ impl<'a> Picture<'a> {
         self.put(0, 0, &background)?;
         self.draw_anims()?;
         match wi.stage {
-            Stage::StatCount => self.draw_stats(),
+            Stage::StatCount => match &wi.net {
+                Some(net) => self.draw_net_stats(net),
+                None => self.draw_stats(),
+            },
             Stage::ShowNextLoc | Stage::NoState => self.draw_next_level(),
         }
     }
@@ -213,26 +219,69 @@ impl<'a> Picture<'a> {
         Ok(())
     }
 
+    /// `WI_drawLF`
+    fn draw_finished(&mut self) -> Result<(), String> {
+        let name = self.level_name(self.wi.last);
+        self.put_centered(WI_TITLEY, &name)?;
+        let height = self.patch(&name)?.height();
+        self.put_centered(WI_TITLEY + 5 * height / 4, "WIF")
+    }
+
+    /// `WI_drawPercent`
+    fn draw_percent(&mut self, x: i32, y: i32, percent: i32) -> Result<(), String> {
+        if percent < 0 {
+            return Ok(());
+        }
+        self.put(x, y, "WIPCNT")?;
+        self.draw_number(x, y, percent, None)?;
+        Ok(())
+    }
+
+    /// `WI_drawNetgameStats`: a line for each player.
+    fn draw_net_stats(&mut self, net: &NetStats) -> Result<(), String> {
+        self.draw_finished()?;
+        let star = self.patch("STFST01")?.width();
+        let left = 32 + star / 2 + if net.frags { 0 } else { 32 };
+        let column = |i: i32| left + i * NG_SPACINGX;
+        // The word that is in the French game.
+        let french = self.game.wad.check_num_for_name("WIOBJ").is_some();
+        let items = if french { "WIOBJ" } else { "WIOSTI" };
+        let titles = ["WIOSTK", items, "WIOSTS", "WIFRGS"];
+        for (i, name) in (1..).zip(titles).take(if net.frags { 4 } else { 3 }) {
+            let width = self.patch(name)?.width();
+            self.put(column(i) - width, NG_STATSY, name)?;
+        }
+        let sign = self.patch("WIPCNT")?.width();
+        let mut y = NG_STATSY + self.patch("WIOSTK")?.height();
+        for &(who, [kills, items, secrets, frags]) in &net.rows {
+            let name = format!("STPB{who}");
+            let x = left - self.patch(&name)?.width();
+            self.put(x, y, &name)?;
+            if who == self.game.console {
+                self.put(x, y, "STFST01")?;
+            }
+            for (i, (percent, _)) in (1..).zip([kills, items, secrets]) {
+                self.draw_percent(column(i) - sign, y + 10, percent)?;
+            }
+            if net.frags {
+                self.draw_number(column(4), y + 10, frags.0, None)?;
+            }
+            y += WI_SPACINGY;
+        }
+        Ok(())
+    }
+
     /// `WI_drawStats`
     fn draw_stats(&mut self) -> Result<(), String> {
         let wi = self.wi;
         let line = 3 * self.patch("WINUM0")?.height() / 2;
 
-        // `WI_drawLF`
-        let name = self.level_name(wi.last);
-        self.put_centered(WI_TITLEY, &name)?;
-        let height = self.patch(&name)?.height();
-        self.put_centered(WI_TITLEY + 5 * height / 4, "WIF")?;
-
+        self.draw_finished()?;
         let names = ["WIOSTK", "WIOSTI", "WISCRT2"];
         for (i, (name, (percent, _))) in (0..).zip(names.into_iter().zip(wi.parts)) {
             let y = SP_STATSY + i * line;
             self.put(SP_STATSX, y, name)?;
-            // `WI_drawPercent`
-            if percent >= 0 {
-                self.put(SCREENWIDTH - SP_STATSX, y, "WIPCNT")?;
-                self.draw_number(SCREENWIDTH - SP_STATSX, y, percent, None)?;
-            }
+            self.draw_percent(SCREENWIDTH - SP_STATSX, y, percent)?;
         }
 
         let [(time, _), (par, _)] = wi.times;
@@ -245,9 +294,11 @@ impl<'a> Picture<'a> {
         Ok(())
     }
 
-    /// `WI_drawNum`, for numbers that are not negative: right-aligned, with so
-    /// many digits or as many as it has. Returns where it starts.
+    /// `WI_drawNum`: right-aligned, with so many digits or as many as it has.
+    /// Returns where it starts.
     fn draw_number(&mut self, x: i32, y: i32, n: i32, digits: Option<u32>) -> Result<i32, String> {
+        let negative = n < 0;
+        let n = n.wrapping_abs();
         // "Not a number".
         if n == 1994 {
             return Ok(0);
@@ -259,6 +310,10 @@ impl<'a> Picture<'a> {
             x -= width;
             self.put(x, y, &format!("WINUM{}", n % 10))?;
             n /= 10;
+        }
+        if negative && self.game.wad.check_num_for_name("WIMINUS").is_some() {
+            x -= 8;
+            self.put(x, y, "WIMINUS")?;
         }
         Ok(x)
     }

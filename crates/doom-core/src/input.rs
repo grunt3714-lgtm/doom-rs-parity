@@ -3,9 +3,10 @@
 
 use crate::{
     game::{Game, GameAction, GameState, TicCmd, BTS_PAUSE, BTS_SAVEGAME, BT_ATTACK, BT_CHANGE},
-    game::{BTS_SAVESHIFT, BT_SPECIAL, BT_USE, BT_WEAPONSHIFT},
+    game::{BTS_SAVESHIFT, BT_SPECIAL, BT_USE, BT_WEAPONSHIFT, MAXPLAYERS},
     stop::Stop,
 };
+use std::collections::VecDeque;
 
 /// The codes of keys that are no characters (`doomkeys.h`).
 pub mod keys {
@@ -101,11 +102,12 @@ impl DoubleClick {
     }
 }
 
-/// The events of a script, and what they did to the keyboard and the mouse.
+/// The events that wait for the next tic, and what the others did to the keyboard and the mouse.
 #[derive(Debug, Clone)]
 pub struct Input {
-    /// Each with the poll that finds it, in the order of the script.
-    events: std::vec::IntoIter<(i32, Event)>,
+    /// Each with the poll that finds it, in the order of the script. Those of
+    /// a real keyboard and mouse have 0, the next one.
+    events: VecDeque<(i32, Event)>,
     /// How often the game asked for events: once in a tic.
     polls: i32,
 
@@ -133,7 +135,7 @@ impl Default for Input {
 impl Input {
     pub(crate) fn new(events: Vec<(i32, Event)>) -> Input {
         Input {
-            events: events.into_iter(),
+            events: events.into(),
             polls: 0,
             down: [false; 256],
             buttons: [false; 4],
@@ -146,13 +148,17 @@ impl Input {
         }
     }
 
+    /// `D_PostEvent`: something that happened just now.
+    pub fn post(&mut self, event: Event) {
+        self.events.push_back((0, event));
+    }
+
     /// `I_StartTic`: what happened since the last tic.
     fn poll(&mut self) -> Vec<Event> {
         self.polls += 1;
         // An event waits for those before it, even if its time has come.
-        let waiting = self.events.as_slice();
-        let count = waiting.iter().take_while(|(tic, _)| *tic <= self.polls).count();
-        let mut events: Vec<Event> = self.events.by_ref().take(count).map(|(_, e)| e).collect();
+        let count = self.events.iter().take_while(|(tic, _)| *tic <= self.polls).count();
+        let mut events: Vec<Event> = self.events.drain(..count).map(|(_, e)| e).collect();
         // A full round of the ring looks like nothing at all.
         events.drain(..count / MAXEVENTS * MAXEVENTS);
         events
@@ -260,9 +266,14 @@ impl Game {
             Event::Mouse { .. } => None,
         };
         let level = self.gamestate == GameState::Level;
-        // It would show what another player sees.
+        // Shows what the next player sees.
         if level && pressed == Some(keys::F12) {
-            return Ok(());
+            loop {
+                self.view_player = (self.view_player + 1) % MAXPLAYERS;
+                if self.in_game[self.view_player] || self.view_player == self.console {
+                    return Ok(());
+                }
+            }
         }
         // Any key opens the menu if nobody plays.
         let demo = self.demo.is_some() || self.gamestate == GameState::DemoScreen;
@@ -383,5 +394,15 @@ mod tests {
         assert!(Input::new(events.clone()).poll().is_empty());
         events.push(key(1, KEY_USE, true));
         assert_eq!(Input::new(events).poll().len(), 1);
+    }
+
+    #[test]
+    fn an_event_that_just_happened_counts_at_once() {
+        let mut g = playing(vec![]);
+        g.build_tic().unwrap();
+        g.input.post(Event::Key { code: keys::UPARROW, down: true });
+        assert_ne!(g.build_tic().unwrap().forwardmove, 0);
+        g.input.post(Event::Key { code: keys::UPARROW, down: false });
+        assert_eq!(g.build_tic().unwrap().forwardmove, 0);
     }
 }

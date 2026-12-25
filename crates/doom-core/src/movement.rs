@@ -112,7 +112,7 @@ impl Game {
             return Ok(true);
         }
         // Monsters do so in the last level of DOOM II only.
-        if !self.thinkers[thing].player && self.map != 30 {
+        if self.thinkers[thing].player.is_none() && self.map != 30 {
             return Ok(false);
         }
         self.damage_mobj(other, Some(thing), Some(thing), 10000)?;
@@ -166,7 +166,7 @@ impl Game {
         let mobj = &self.thinkers[thing];
         if mobj.flags & MF_MISSILE == 0
             && (ld.flags & ML_BLOCKING != 0
-                || (!mobj.player && ld.flags & ML_BLOCKMONSTERS != 0))
+                || (mobj.player.is_none() && ld.flags & ML_BLOCKMONSTERS != 0))
         {
             return false;
         }
@@ -582,15 +582,15 @@ mod tests {
         g.thinkers[ids[2]].flags |= MF_DROPPED;
         g.level.sectors[0].ceilingheight = 8 * FRACUNIT;
         assert_eq!(g.change_sector(0, 0), Ok(1));
-        assert_eq!(g.player.health, 100);
+        assert_eq!(g.players[g.who].health, 100);
         let there = |g: &Game, n: usize| g.thinkers.mobj(ids[n]).is_some();
         assert_eq!([1, 2, 3].map(|n| there(&g, n)), [true, false, true]);
         // Every fourth tic it hurts.
         g.change_sector(0, 1).unwrap();
-        assert_eq!((g.player.health, g.thinkers[ids[3]].health), (90, 10));
+        assert_eq!((g.players[g.who].health, g.thinkers[ids[3]].health), (90, 10));
         g.leveltime = 1;
         g.change_sector(0, 1).unwrap();
-        assert_eq!(g.player.health, 90);
+        assert_eq!(g.players[g.who].health, 90);
     }
 
     #[test]
