@@ -7,13 +7,17 @@
 pub mod case;
 pub mod fixed;
 pub mod fnv;
+mod gfx;
 mod math;
 mod mus;
 pub mod mus2mid;
 mod opl;
 pub mod opl3;
 pub mod random;
+pub mod sprites;
 pub mod tables;
+pub mod textures;
+pub mod video;
 pub mod wad;
 
 use case::Case;
@@ -37,7 +41,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "math" => math::run(case),
         "wad" => wad::run(case, load),
         "tables" => Err(Failure::NotImplemented("tables")),
-        "gfx" => Err(Failure::NotImplemented("gfx")),
+        "gfx" => gfx::run(case, load),
         "map" => Err(Failure::NotImplemented("map")),
         "view" => Err(Failure::NotImplemented("view")),
         "mus" => mus::run(case),

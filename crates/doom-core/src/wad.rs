@@ -207,10 +207,10 @@ fn probe(wad: &Wad, line: &str, out: &mut String) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn build(id: &[u8; 4], lumps: &[(&[u8], &[u8])]) -> Vec<u8> {
+    pub(crate) fn build(id: &[u8; 4], lumps: &[(&[u8], &[u8])]) -> Vec<u8> {
         let (mut body, mut dir) = (Vec::<u8>::new(), Vec::<u8>::new());
         for (name, data) in lumps {
             dir.extend((12 + body.len() as i32).to_le_bytes());
