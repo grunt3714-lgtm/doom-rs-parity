@@ -13,11 +13,13 @@ mod gfx;
 pub mod info;
 pub mod items;
 mod math;
+pub mod mixer;
 mod mus;
 pub mod mus2mid;
 mod opl;
 pub mod opl3;
 pub mod random;
+mod snd;
 pub mod sounds;
 pub mod sprites;
 pub mod strings;
@@ -52,7 +54,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "view" => Err(Failure::NotImplemented("view")),
         "mus" => mus::run(case),
         "opl" => opl::run(case),
-        "snd" => Err(Failure::NotImplemented("snd")),
+        "snd" => snd::run(case, load),
         "sim" => Err(Failure::NotImplemented("sim")),
         "video" => Err(Failure::NotImplemented("video")),
         "audio" => Err(Failure::NotImplemented("audio")),
