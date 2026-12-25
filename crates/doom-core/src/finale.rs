@@ -29,15 +29,23 @@ pub(crate) fn story(game: &Game) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// What `draw` cannot draw yet, if that is what comes now.
+pub(crate) fn unported(game: &Game) -> Option<&'static str> {
+    match game.finale_stage {
+        FinaleStage::Text if story(game).is_some() => None,
+        FinaleStage::Text => Some("a story after this level"),
+        FinaleStage::ArtScreen => Some("F_ArtScreenDrawer"),
+        FinaleStage::Cast => Some("F_CastDrawer"),
+    }
+}
+
 /// `F_Drawer`
 pub(crate) fn draw(game: &Game, font: &Font, screen: &mut [u8]) -> Result<(), Stop> {
-    match game.finale_stage {
-        FinaleStage::Text => {}
-        FinaleStage::ArtScreen => return Stop::unported("F_ArtScreenDrawer"),
-        FinaleStage::Cast => return Stop::unported("F_CastDrawer"),
+    if let Some(what) = unported(game) {
+        return Stop::unported(what);
     }
     let Some((flat, text)) = story(game) else {
-        return Stop::unported("a story after this level");
+        return Ok(());
     };
     let strings = &game.defs.strings;
     let flat = game.wad.lump_by_name(strings.get(flat))?;

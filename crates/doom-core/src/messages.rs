@@ -41,6 +41,10 @@ pub struct Messages {
     /// `message_on`, and for how many tics.
     on: bool,
     counter: i32,
+    /// `message_dontfuckwithme`: the next message is shown in any case.
+    pub force: bool,
+    /// `message_nottobefuckedwith`: no other message takes the place of this one.
+    keep: bool,
     message: Line,
     chat: Line,
     title: Line,
@@ -64,6 +68,8 @@ impl Game {
         self.messages = Messages {
             on: false,
             counter: self.messages.counter,
+            force: false,
+            keep: false,
             message: empty.clone(),
             chat: empty,
             title,
@@ -90,13 +96,27 @@ impl Game {
             hud.counter -= 1;
             if hud.counter == 0 {
                 hud.on = false;
+                hud.keep = false;
             }
+        }
+        // Until it can be shown, a message waits.
+        if !hud.force && (hud.keep || !self.menu.show_messages) {
+            return;
         }
         if let Some(message) = self.player.message.take() {
             hud.message.set(&message);
             hud.on = true;
             hud.counter = HU_MSGTIMEOUT;
+            hud.keep = std::mem::take(&mut hud.force);
         }
+    }
+}
+
+impl Messages {
+    /// The last message once more (`HU_Responder`).
+    pub(crate) fn show_again(&mut self) {
+        self.on = true;
+        self.counter = HU_MSGTIMEOUT;
     }
 }
 
@@ -113,9 +133,45 @@ impl Font {
         Ok(Font(lumps))
     }
 
+    /// Of the first letter.
+    pub(crate) fn height(&self, wad: &Wad) -> Result<i32, String> {
+        Ok(Patch::new(wad.lump(self.0[0])?).height())
+    }
+
     /// From one line to the next.
     fn line_height(&self, wad: &Wad) -> Result<i32, String> {
-        Ok(Patch::new(wad.lump(self.0[0])?).height() + 1)
+        Ok(self.height(wad)? + 1)
+    }
+
+    /// `M_StringWidth`
+    pub(crate) fn width(&self, wad: &Wad, text: &[u8]) -> Result<i32, String> {
+        let mut width = 0;
+        for &c in text {
+            width += self.glyph(wad, c)?.map_or(4, |patch| patch.width());
+        }
+        Ok(width)
+    }
+
+    /// `M_WriteText`, for one line.
+    pub(crate) fn write(
+        &self,
+        wad: &Wad,
+        screen: &mut [u8],
+        (mut x, y): (i32, i32),
+        text: &[u8],
+    ) -> Result<(), String> {
+        for &c in text {
+            let Some(patch) = self.glyph(wad, c)? else {
+                x += 4;
+                continue;
+            };
+            if x + patch.width() > WIDTH as i32 {
+                break;
+            }
+            video::draw_patch(screen, x, y, patch)?;
+            x += patch.width();
+        }
+        Ok(())
     }
 
     /// The picture of a letter, if it has one. Small letters look like capitals.

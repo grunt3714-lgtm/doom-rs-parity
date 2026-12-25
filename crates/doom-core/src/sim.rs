@@ -6,12 +6,14 @@ use crate::{
     case::Case,
     fixed::{self, FRACUNIT},
     fnv,
-    game::{Game, GameState},
+    game::{Game, GameAction, GameState},
     info::{MF_SHOOTABLE, NUMMOBJTYPES},
+    input::{Event, Input},
     mobj::ONFLOORZ,
     stop::Stop,
     tables::{finecosine, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::Thinker,
+    tick::DemoSource,
     Failure,
 };
 use std::fmt::{self, Write};
@@ -19,7 +21,12 @@ use std::fmt::{self, Write};
 /// The directives of a case, as far as they are ported.
 pub(crate) struct Script {
     pub tics: i32,
-    pub demo: Vec<u8>,
+    /// The demo that is played, if the case has one of its own.
+    pub demo: Option<Vec<u8>>,
+    /// The arguments of the original.
+    pub args: Vec<String>,
+    /// Keys and mouse, by the poll that finds them.
+    pub events: Vec<(i32, Event)>,
     /// What is done before a tic. Exits come before everything else.
     pub acts: Vec<(i32, Act)>,
 }
@@ -47,6 +54,8 @@ impl Script {
     pub fn parse(case: &Case) -> Result<Script, Failure> {
         let mut tics = 350;
         let mut demo = None;
+        let mut args = Vec::new();
+        let mut events = Vec::new();
         let mut acts = Vec::new();
         for line in &case.lines {
             let bad = || Failure::Bad(format!("bad line: {line}"));
@@ -65,14 +74,34 @@ impl Script {
                 }
                 ("kill", &[tic, ..]) => acts.push((tic, Act::Kill)),
                 ("exit", &[tic, secret, ..]) => acts.push((tic, Act::Exit(secret != 0))),
-                ("args" | "key" | "mouse", _) => return Err(Failure::Unported(word.into())),
+                ("args", _) => args.extend(rest.split_whitespace().map(str::to_owned)),
+                ("key", &[tic, down, code, ..]) => {
+                    events.push((tic, Event::Key { code, down: down != 0 }));
+                }
+                ("mouse", &[tic, buttons, dx, dy, ..]) => {
+                    events.push((tic, Event::Mouse { buttons, dx, dy }));
+                }
                 _ => {}
             }
         }
-        // Then the game starts with its title.
-        let demo = demo.ok_or_else(|| Failure::Unported("a case without a demo".into()))?;
         acts.sort_by_key(|(_, act)| !matches!(act, Act::Exit(_)));
-        Ok(Script { tics, demo, acts })
+        Ok(Script { tics, demo, args, events, acts })
+    }
+
+    /// Starts the game that the case is about.
+    pub fn start(&self, game: &mut Game) -> Result<(), Stop> {
+        game.input = Input::new(self.events.clone());
+        let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        let Some(demo) = &self.demo else {
+            return game.start(&args);
+        };
+        if !args.is_empty() {
+            return Stop::unported("a demo with other arguments");
+        }
+        game.single_demo = true;
+        game.next_demo = DemoSource::File(demo.clone());
+        game.action = GameAction::PlayDemo;
+        Ok(())
     }
 }
 

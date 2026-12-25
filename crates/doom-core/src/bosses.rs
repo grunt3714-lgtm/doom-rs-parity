@@ -80,6 +80,7 @@ impl Game {
     /// `A_BrainAwake`: finds the places where cubes can go.
     pub(crate) fn brain_awake(&mut self) -> Result<(), Stop> {
         self.braintargeton = 0;
+        self.lost_braintargets = false;
         self.braintargets = self
             .thinkers
             .iter()
@@ -101,6 +102,9 @@ impl Game {
         self.brain_easy = !self.brain_easy;
         if self.skill <= SK_EASY && !self.brain_easy {
             return Ok(());
+        }
+        if self.lost_braintargets {
+            return Stop::unported("A_BrainSpit after a game was loaded");
         }
         let Some(&target) = self.braintargets.get(self.braintargeton) else {
             let message = "A_BrainSpit: numbraintargets was 0 (vanilla crashes here)";

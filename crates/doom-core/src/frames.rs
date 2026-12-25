@@ -6,9 +6,9 @@
 use crate::{
     case::Case,
     display::Display,
+    finale,
     fnv,
-    game::Game,
-    intermission::FinaleStage,
+    game::{Game, GameState},
     mixer::SAMPLES_PER_TIC,
     sim::{state_hash, Script},
     stop::Stop,
@@ -49,7 +49,7 @@ fn play(wad: Wad, output: Output, script: Script, out: &mut String) -> Result<()
     if output == Output::Sound {
         game.play_music()?;
     }
-    game.play_demo(script.demo.clone())?;
+    script.start(&mut game)?;
     game.sound.check()?;
     run_frames(&mut game, &mut display, output, &script, out).map_err(|stop| game.ending(stop))
 }
@@ -75,7 +75,7 @@ fn run_frames(
     let (mut frame, mut tic) = (0, 0);
     while output == Output::State || frame != script.tics {
         if display.is_melting() {
-            display.melt();
+            display.melt(game)?;
         } else {
             if output == Output::State {
                 // The state after the last tic.
@@ -91,9 +91,11 @@ fn run_frames(
             game.act_at(tic, &script.acts)?;
             tic_with_sound(game)?;
             game.update_sounds();
-            // What follows the last text can't be drawn yet. The state is right
-            // without it.
-            if output != Output::State || game.finale_stage == FinaleStage::Text {
+            // The end pictures that are not ported change nothing in the state,
+            // unless there are keys or a mouse: the time of their melt counts
+            // for the menu.
+            let end = game.gamestate == GameState::Finale && finale::unported(game).is_some();
+            if !(end && output == Output::State && script.events.is_empty()) {
                 display.draw(game)?;
             }
             if display.is_melting() {
@@ -102,6 +104,7 @@ fn run_frames(
             }
         }
         frame += 1;
+        game.clock += 1;
         game.sound.mix(&mut pcm);
         let _ = match output {
             Output::State => Ok(()),
