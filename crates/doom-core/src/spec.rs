@@ -1,16 +1,20 @@
-//! What the special sectors and lines of a level set going when it starts
-//! (`P_SpawnSpecials` in `p_spec.c`, and the spawners in `p_lights.c` and
-//! `p_doors.c`).
+//! Special sectors and lines (`p_spec.c`): what they set going when a level
+//! starts (`P_SpawnSpecials`, and the spawners in `p_lights.c` and
+//! `p_doors.c`), and what they do in every tic.
 
 use crate::{
     fixed::{Fixed, FRACUNIT},
-    game::{Game, TICRATE},
+    game::{Game, CF_GODMODE, TICRATE},
+    items::PW_IRONFEET,
+    sounds::SFX_SWTCHN,
+    stop::Stop,
     thinker::Thinker,
+    unported::SoundOrigin,
 };
 
 const STROBEBRIGHT: i32 = 5;
 const FASTDARK: i32 = 15;
-const SLOWDARK: i32 = 35;
+pub(crate) const SLOWDARK: i32 = 35;
 
 const VDOORSPEED: Fixed = 2 * FRACUNIT;
 const VDOORWAIT: i32 = 150;
@@ -85,6 +89,27 @@ pub struct Door {
     pub topcountdown: i32,
 }
 
+/// `MAXBUTTONS`: the most switches that turn back at the same time.
+pub const MAXBUTTONS: usize = 16;
+
+/// `bwhere_e`: the part of a wall that a switch is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonPart {
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// `button_t`: a switch that turns back by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Button {
+    pub line: usize,
+    pub part: ButtonPart,
+    /// The texture that comes back.
+    pub texture: i16,
+    pub timer: i32,
+}
+
 impl Game {
     /// `P_SpawnSpecials`. Too many scrolling walls are a fatal error.
     pub(crate) fn spawn_specials(&mut self) -> Result<(), String> {
@@ -135,7 +160,87 @@ impl Game {
         if self.scrolling_lines.len() > MAXLINEANIMS {
             return Err("Too many scrolling wall linedefs".into());
         }
+        self.buttons = [None; MAXBUTTONS];
         Ok(())
+    }
+
+    /// `P_PlayerInSpecialSector`. A special that is not for the player is a
+    /// fatal error.
+    pub(crate) fn player_in_special_sector(&mut self, sector: usize) -> Result<(), Stop> {
+        let mo = self.player_mo();
+        if self.thinkers[mo].z != self.level.sectors[sector].floorheight {
+            return Ok(());
+        }
+        let hurts_now = self.leveltime & 0x1f == 0;
+        let suit = self.player.powers[PW_IRONFEET] != 0;
+        match self.level.sectors[sector].special {
+            special @ (5 | 7) => {
+                if !suit && hurts_now {
+                    let damage = if special == 5 { 10 } else { 5 };
+                    self.damage_mobj(mo, None, None, damage)?;
+                }
+            }
+            4 | 16 => {
+                // Now and then the suit does not help.
+                if (!suit || self.random.p_random() < 5) && hurts_now {
+                    self.damage_mobj(mo, None, None, 20)?;
+                }
+            }
+            9 => {
+                self.player.secretcount += 1;
+                self.level.sectors[sector].special = 0;
+            }
+            // The end of the first episode.
+            11 => {
+                self.player.cheats &= !CF_GODMODE;
+                if hurts_now {
+                    self.damage_mobj(mo, None, None, 20)?;
+                }
+                if self.player.health <= 10 {
+                    self.exit_level();
+                }
+            }
+            special => {
+                let message = format!("P_PlayerInSpecialSector: unknown special {special}");
+                return Err(Stop::Fatal(message));
+            }
+        }
+        Ok(())
+    }
+
+    /// `P_UpdateSpecials`, without the time limit of deathmatch.
+    pub(crate) fn update_specials(&mut self) {
+        let (textures, flats) = (&mut self.texture_translation, &mut self.flat_translation);
+        self.anims.update(self.leveltime, textures, flats);
+
+        for &line in &self.scrolling_lines {
+            let line = &self.level.lines[line];
+            // It may have got another special since.
+            if line.special == 48 {
+                let side = &mut self.level.sides[line.sidenum[0] as usize];
+                side.textureoffset = side.textureoffset.wrapping_add(FRACUNIT);
+            }
+        }
+
+        for i in 0..MAXBUTTONS {
+            let Some(button) = &mut self.buttons[i] else {
+                continue;
+            };
+            button.timer = button.timer.wrapping_sub(1);
+            if button.timer != 0 {
+                continue;
+            }
+            let line = &self.level.lines[button.line];
+            let side = &mut self.level.sides[line.sidenum[0] as usize];
+            *match button.part {
+                ButtonPart::Top => &mut side.toptexture,
+                ButtonPart::Middle => &mut side.midtexture,
+                ButtonPart::Bottom => &mut side.bottomtexture,
+            } = button.texture;
+            let origin = SoundOrigin::Sector(line.frontsector);
+            self.buttons[i] = None;
+            self.start_sound(origin, SFX_SWTCHN);
+        }
     }
 
     /// The light of a sector and the least light around it, and its special

@@ -1,0 +1,318 @@
+//! What happens in a tic: `G_Ticker` and demo playback (`g_game.c`),
+//! `P_Ticker` and the thinkers (`p_tick.c`).
+
+use crate::{
+    game::{Game, GameAction, GameState, PlayerState, TicCmd, BTS_PAUSE, BTS_SAVEGAME},
+    game::{BT_SPECIAL, BT_SPECIALMASK},
+    stop::Stop,
+    strings::HUSTR_PLRGREEN,
+    thinker::{Thinker, ThinkerId},
+};
+
+/// `TURBOTHRESHOLD`: nobody runs faster than this without a cheat.
+const TURBOTHRESHOLD: i8 = 0x32;
+
+/// `DEMOMARKER`: ends a demo.
+const DEMOMARKER: u8 = 0x80;
+
+/// The versions of DOOM whose demos are played: 1.9, and "1.91", which stands
+/// for 1.9 with finer turns.
+const VERSION_19: u8 = 109;
+const VERSION_191: u8 = 111;
+
+/// A demo that is being played.
+#[derive(Debug, Clone)]
+pub struct Demo {
+    data: Vec<u8>,
+    /// `demo_p`
+    at: usize,
+    longtics: bool,
+}
+
+impl Demo {
+    /// The next byte. After the end of the data there are zeros, as there are
+    /// in the reference (`docs/FORMAT.md`).
+    fn byte(&mut self) -> u8 {
+        let byte = self.data.get(self.at).copied().unwrap_or(0);
+        self.at += 1;
+        byte
+    }
+
+    /// `G_ReadDemoTiccmd`, or `None` at the end.
+    fn read(&mut self) -> Option<TicCmd> {
+        if self.data.get(self.at) == Some(&DEMOMARKER) {
+            return None;
+        }
+        let forwardmove = self.byte() as i8;
+        let sidemove = self.byte() as i8;
+        let low = if self.longtics { self.byte() } else { 0 };
+        let angleturn = i16::from_le_bytes([low, self.byte()]);
+        Some(TicCmd {
+            forwardmove,
+            sidemove,
+            angleturn,
+            buttons: self.byte(),
+        })
+    }
+}
+
+impl Game {
+    /// `G_DoPlayDemo`, for a demo given with `-playdemo` (`singledemo`): the
+    /// game quits when it ends.
+    pub fn play_demo(&mut self, data: Vec<u8>) -> Result<(), Stop> {
+        let mut demo = Demo {
+            data,
+            at: 0,
+            longtics: false,
+        };
+        let version = demo.byte();
+        match version {
+            VERSION_19 => {}
+            VERSION_191 => demo.longtics = true,
+            _ => {
+                let versions = format!("(read {version}, should be {VERSION_19})");
+                let message = "Demo is from a different game version!";
+                return Err(Stop::Fatal(format!("{message} {versions}")));
+            }
+        }
+        let [skill, episode, map] = [(); 3].map(|()| i32::from(demo.byte()));
+        let deathmatch = demo.byte() != 0;
+        self.respawn = demo.byte() != 0;
+        self.fast = demo.byte() != 0;
+        self.nomonsters = demo.byte() != 0;
+        let consoleplayer = demo.byte();
+        let playeringame = [(); 4].map(|()| demo.byte() != 0);
+        if deathmatch || consoleplayer != 0 || playeringame != [true, false, false, false] {
+            return Stop::unported("a demo of a game for more players");
+        }
+        self.init_new(skill, episode, map)?;
+        self.demo = Some(demo);
+        Ok(())
+    }
+
+    /// How the original ends when the game stops with `stop`. On its way out
+    /// `I_Error` stops the demo, and the end of a demo given with `-playdemo`
+    /// is an ordinary end of the program (`G_CheckDemoStatusAtExit`). Only
+    /// before the demo has started a fatal error is seen from outside.
+    pub fn ending(&self, stop: Stop) -> Stop {
+        match stop {
+            Stop::Fatal(_) if self.demo.is_some() => Stop::Quit,
+            stop => stop,
+        }
+    }
+
+    /// `G_Ticker`: one tic of the game.
+    pub fn ticker(&mut self) -> Result<(), Stop> {
+        if self.player.state == PlayerState::Reborn {
+            // `G_DoReborn`: the level starts from scratch.
+            self.action = GameAction::LoadLevel;
+        }
+        loop {
+            match self.action {
+                GameAction::Nothing => break,
+                GameAction::LoadLevel => self.load_level()?,
+                GameAction::Completed => return Stop::unported("G_DoCompleted"),
+                GameAction::SaveGame => return Stop::unported("G_DoSaveGame"),
+            }
+        }
+
+        // Without a demo the keyboard and the mouse make the command.
+        let Some(demo) = &mut self.demo else {
+            return Stop::unported("G_BuildTiccmd");
+        };
+        // `G_CheckDemoStatus`
+        self.player.cmd = demo.read().ok_or(Stop::Quit)?;
+        if self.player.cmd.forwardmove > TURBOTHRESHOLD {
+            self.turbodetected = true;
+        }
+        // Each of the four players has one tic out of 128 for the message.
+        if self.gametic & 127 == 0 && self.turbodetected {
+            self.player.message = Some(format!("{HUSTR_PLRGREEN} is turbo!"));
+            self.turbodetected = false;
+        }
+
+        let buttons = self.player.cmd.buttons;
+        if buttons & BT_SPECIAL != 0 {
+            match buttons & BT_SPECIALMASK {
+                BTS_PAUSE => self.paused = !self.paused,
+                BTS_SAVEGAME => self.action = GameAction::SaveGame,
+                _ => {}
+            }
+        }
+
+        match self.gamestate {
+            GameState::Level => self.level_ticker()?,
+            GameState::Intermission => return Stop::unported("WI_Ticker"),
+            GameState::Finale => return Stop::unported("F_Ticker"),
+            GameState::DemoScreen => return Stop::unported("D_PageTicker"),
+        }
+        self.gametic = self.gametic.wrapping_add(1);
+        Ok(())
+    }
+
+    /// `P_Ticker`. The original also stands still while a menu is open, if no
+    /// demo is played. `P_RespawnSpecials` does something in deathmatch only.
+    fn level_ticker(&mut self) -> Result<(), Stop> {
+        if self.paused {
+            return Ok(());
+        }
+        self.player_think()?;
+        self.run_thinkers()?;
+        self.update_specials();
+        self.leveltime = self.leveltime.wrapping_add(1);
+        Ok(())
+    }
+
+    /// `P_RunThinkers`. Those that are added on the way get their turn in the
+    /// same tic.
+    fn run_thinkers(&mut self) -> Result<(), Stop> {
+        let mut turn = self.thinkers.first();
+        while let Some(id) = turn {
+            self.think(id)?;
+            turn = self.thinkers.after(id);
+        }
+        Ok(())
+    }
+
+    /// One thinker's turn. What was removed before leaves the list now; what
+    /// goes in its own turn stays in it until the next tic.
+    fn think(&mut self, id: ThinkerId) -> Result<(), Stop> {
+        let sectors = &mut self.level.sectors;
+        match self.thinkers.get_mut(id) {
+            None => {}
+            Some(Thinker::Removed) => self.thinkers.free(id),
+            Some(Thinker::Mobj(_)) => self.mobj_think(id)?,
+            Some(Thinker::LightFlash(l)) => {
+                l.think(&mut sectors[l.sector].lightlevel, &mut self.random);
+            }
+            Some(Thinker::Strobe(l)) => l.think(&mut sectors[l.sector].lightlevel),
+            Some(Thinker::Glow(l)) => l.think(&mut sectors[l.sector].lightlevel),
+            Some(Thinker::FireFlicker(l)) => {
+                l.think(&mut sectors[l.sector].lightlevel, &mut self.random);
+            }
+            Some(&mut Thinker::Door(mut door)) => {
+                self.vertical_door(&mut door)?;
+                if let Some(Thinker::Door(d)) = self.thinkers.get_mut(id) {
+                    *d = door;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        fixed::FRACUNIT,
+        game::tests::{room, PLAYER},
+        info::S_PISTOL,
+        mobj::VIEWHEIGHT,
+        pspr::PS_WEAPON,
+        spec::{Button, ButtonPart},
+    };
+
+    /// A demo of E1M1 in the room, with these commands.
+    fn demo(version: u8, commands: &[u8]) -> Vec<u8> {
+        let header = [version, 2, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0];
+        [&header, commands, &[DEMOMARKER]].concat()
+    }
+
+    fn playing(special: i16, commands: &[u8]) -> Game {
+        let mut g = room(special, &[PLAYER]);
+        g.play_demo(demo(VERSION_19, commands)).unwrap();
+        g
+    }
+
+    #[test]
+    fn a_demo_turns_the_player_and_then_the_game_quits() {
+        let mut g = playing(0, &[0, 0, 2, 0, 0, 0, 255, 0]);
+        let angle = |g: &Game| g.thinkers[g.player_mo()].angle;
+        assert_eq!(angle(&g), 0x4000_0000);
+        g.ticker().unwrap();
+        assert_eq!(angle(&g), 0x4200_0000);
+        g.ticker().unwrap();
+        assert_eq!((angle(&g), g.leveltime), (0x4100_0000, 2));
+        assert_eq!(g.ticker(), Err(Stop::Quit));
+
+        let mut g = room(0, &[PLAYER]);
+        g.play_demo(demo(VERSION_191, &[0, 0, 0x34, 0x12, 0])).unwrap();
+        g.ticker().unwrap();
+        assert_eq!(angle(&g), 0x5234_0000);
+    }
+
+    #[test]
+    fn a_fatal_error_during_a_demo_ends_like_the_demo() {
+        let mut g = playing(0, &[0; 4]);
+        g.level.sectors[0].special = 3;
+        let stop = g.ticker().unwrap_err();
+        assert!(matches!(stop, Stop::Fatal(_)));
+        assert_eq!(g.ending(stop), Stop::Quit);
+
+        // Before it has started it is an error.
+        let mut g = room(0, &[PLAYER]);
+        let stop = g.play_demo(demo(108, &[])).unwrap_err();
+        assert!(matches!(g.ending(stop), Stop::Fatal(_)));
+    }
+
+    #[test]
+    fn nothing_moves_in_a_pause() {
+        let pause = [0, 0, 0, BT_SPECIAL | BTS_PAUSE];
+        let mut g = playing(12, &[pause, [0; 4], pause].concat());
+        let look = |g: &Game| (g.paused, g.leveltime, g.level.sectors[0].lightlevel);
+        let steps = [(true, 0, 160), (true, 0, 160), (false, 1, 0)];
+        for step in steps {
+            g.ticker().unwrap();
+            assert_eq!(look(&g), step);
+        }
+    }
+
+    #[test]
+    fn the_weapon_comes_up() {
+        let mut g = playing(0, &[0; 4 * 20]);
+        let sy = |g: &Game| g.player.psprites[PS_WEAPON].sy / FRACUNIT;
+        // The first step is made when the level starts.
+        assert_eq!(sy(&g), 122);
+        for step in 1..=15 {
+            g.ticker().unwrap();
+            assert_eq!(sy(&g), 122 - 6 * step);
+        }
+        assert_eq!(g.player.psprites[PS_WEAPON].state, Some(S_PISTOL));
+    }
+
+    #[test]
+    fn a_fall_bends_the_knees() {
+        let mut g = playing(0, &[0; 4 * 3]);
+        let id = g.player_mo();
+        g.thinkers[id].z = 4 * FRACUNIT;
+        g.thinkers[id].momz = -9 * FRACUNIT;
+        g.ticker().unwrap();
+        let mo = &g.thinkers[id];
+        assert_eq!((mo.z, mo.momz), (0, 0));
+        assert_eq!(g.player.deltaviewheight, -9 * FRACUNIT / 8);
+        g.ticker().unwrap();
+        assert_eq!(g.player.viewheight, VIEWHEIGHT - 9 * FRACUNIT / 8);
+    }
+
+    #[test]
+    fn walls_scroll_and_switches_turn_back() {
+        let mut g = playing(9, &[0; 4 * 2]);
+        g.level.lines[1].special = 48;
+        g.scrolling_lines = vec![1];
+        g.buttons[3] = Some(Button {
+            line: 0,
+            part: ButtonPart::Middle,
+            texture: 7,
+            timer: 2,
+        });
+        g.ticker().unwrap();
+        // The secret is found, once.
+        assert_eq!((g.player.secretcount, g.level.sectors[0].special), (1, 0));
+        assert_eq!(g.level.sides[0].midtexture, 0);
+        g.ticker().unwrap();
+        assert_eq!(g.level.sides[0].midtexture, 7);
+        assert_eq!(g.level.sides[0].textureoffset, 2 * FRACUNIT);
+        assert!(g.buttons.iter().all(Option::is_none));
+    }
+}

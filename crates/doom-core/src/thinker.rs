@@ -4,7 +4,10 @@ use crate::{
     mobj::Mobj,
     spec::{Door, FireFlicker, Glow, LightFlash, Strobe},
 };
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    ops::{Bound, Index, IndexMut},
+};
 
 /// Names a thinker. Numbers are not used again within a level, so the id of a
 /// removed thinker finds nothing.
@@ -20,6 +23,8 @@ pub enum Thinker {
     Glow(Glow),
     FireFlicker(FireFlicker),
     Door(Door),
+    /// It is gone, but keeps its place until its next turn.
+    Removed,
 }
 
 /// All thinkers, oldest first, which is the order they act in.
@@ -36,6 +41,32 @@ impl Thinkers {
         self.next += 1;
         self.list.insert(id, thinker);
         id
+    }
+
+    /// `P_RemoveThinker`. For a thing use `Game::remove_mobj`.
+    pub fn remove(&mut self, id: ThinkerId) {
+        if let Some(thinker) = self.list.get_mut(&id) {
+            *thinker = Thinker::Removed;
+        }
+    }
+
+    /// Takes a removed thinker off the list.
+    pub(crate) fn free(&mut self, id: ThinkerId) {
+        self.list.remove(&id);
+    }
+
+    pub(crate) fn first(&self) -> Option<ThinkerId> {
+        self.list.keys().next().copied()
+    }
+
+    /// The thinker that follows `id`, which may be off the list already.
+    pub(crate) fn after(&self, id: ThinkerId) -> Option<ThinkerId> {
+        let after = (Bound::Excluded(id), Bound::Unbounded);
+        self.list.range(after).next().map(|(&id, _)| id)
+    }
+
+    pub(crate) fn get_mut(&mut self, id: ThinkerId) -> Option<&mut Thinker> {
+        self.list.get_mut(&id)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (ThinkerId, &Thinker)> {
@@ -62,5 +93,37 @@ impl Thinkers {
             Some(Thinker::Mobj(m)) => Some(m),
             _ => None,
         }
+    }
+}
+
+/// A thing that is known to be there.
+impl Index<ThinkerId> for Thinkers {
+    type Output = Mobj;
+
+    fn index(&self, id: ThinkerId) -> &Mobj {
+        self.mobj(id).expect("the thing is there")
+    }
+}
+
+impl IndexMut<ThinkerId> for Thinkers {
+    fn index_mut(&mut self, id: ThinkerId) -> &mut Mobj {
+        self.mobj_mut(id).expect("the thing is there")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_removed_thinker_keeps_its_place_until_it_is_freed() {
+        let mut t = Thinkers::default();
+        let ids = [(); 3].map(|()| t.add(Thinker::Mobj(Box::default())));
+        t.remove(ids[1]);
+        assert_eq!((t.iter().count(), t.mobjs().count()), (3, 2));
+        assert!(t.mobj(ids[1]).is_none());
+        assert_eq!((t.first(), t.after(ids[0])), (Some(ids[0]), Some(ids[1])));
+        t.free(ids[1]);
+        assert_eq!((t.after(ids[1]), t.after(ids[2])), (Some(ids[2]), None));
     }
 }

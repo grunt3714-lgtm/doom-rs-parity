@@ -4,9 +4,12 @@
 //! samples per game tic. `docs/FORMAT.md` is the output contract.
 #![forbid(unsafe_code)]
 
+pub mod anims;
 pub mod case;
 pub mod defs;
 pub mod deh;
+mod doors;
+mod enemy;
 pub mod fixed;
 pub mod fnv;
 pub mod game;
@@ -15,6 +18,7 @@ pub mod info;
 pub mod items;
 pub mod level;
 mod map;
+mod lights;
 mod math;
 pub mod midifile;
 pub mod mixer;
@@ -25,16 +29,22 @@ mod opl;
 pub mod opl_driver;
 pub mod opl3;
 pub mod oplmusic;
+pub mod pspr;
 pub mod random;
 pub mod render;
+mod sim;
 mod snd;
 pub mod sounds;
 pub mod spec;
 pub mod sprites;
+pub mod stop;
 pub mod strings;
 pub mod tables;
 pub mod textures;
 pub mod thinker;
+pub mod tick;
+pub mod unported;
+mod user;
 pub mod video;
 mod view;
 pub mod wad;
@@ -46,6 +56,8 @@ use case::Case;
 pub enum Failure {
     /// This mode is not ported yet.
     NotImplemented(&'static str),
+    /// The case reached something that is not ported yet.
+    Unported(String),
     /// The case or the game data could not be read.
     Bad(String),
 }
@@ -66,7 +78,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "mus" => mus::run(case),
         "opl" => opl::run(case),
         "snd" => snd::run(case, load),
-        "sim" => Err(Failure::NotImplemented("sim")),
+        "sim" => sim::run(case, load),
         "video" => Err(Failure::NotImplemented("video")),
         "audio" => Err(Failure::NotImplemented("audio")),
         "full" => Err(Failure::NotImplemented("full")),

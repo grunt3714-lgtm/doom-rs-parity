@@ -8,6 +8,7 @@ use crate::{
     game::Game,
     mobj::VIEWHEIGHT,
     render::Renderer,
+    stop::Stop,
     tables::{Angle, ANGLETOFINESHIFT},
     video::{HEIGHT, WIDTH},
     wad::Wad,
@@ -16,7 +17,7 @@ use crate::{
 use std::fmt::Write;
 
 /// The size of the view when nobody changed it (`screenblocks`).
-const SCREENBLOCKS: i32 = 9;
+pub(crate) const SCREENBLOCKS: i32 = 9;
 
 pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
     let iwad = case
@@ -27,6 +28,7 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
     // From here on an error is one that stops the original, too.
     let end = match probe_all(wad, case, &mut out) {
         Ok(()) => "END ok\n",
+        Err(Stop::Unported(what)) => return Err(Failure::Unported(what)),
         Err(_) => "END error\n",
     };
     out.push_str(end);
@@ -40,7 +42,7 @@ fn numbers<const N: usize>(line: &str, word: &str) -> Option<[i32; N]> {
     numbers.get(..N)?.try_into().ok()
 }
 
-fn probe_all(wad: Wad, case: &Case, out: &mut String) -> Result<(), String> {
+fn probe_all(wad: Wad, case: &Case, out: &mut String) -> Result<(), Stop> {
     let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
     let mut screen = vec![0; WIDTH * HEIGHT];
@@ -92,12 +94,26 @@ fn place_player(game: &mut Game, x: i32, y: i32, angle: i32) -> Result<(), Strin
     mo.z = game.level.sectors[sector].floorheight;
     mo.angle = (angle as Angle) << ANGLETOFINESHIFT;
     game.player.viewz = mo.z.wrapping_add(VIEWHEIGHT);
+    // The weapon that starting the level raised is not in the picture.
+    for psp in &mut game.player.psprites {
+        psp.state = None;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::tests::{room, PLAYER};
+
+    #[test]
+    fn a_view_does_not_show_the_weapon() {
+        let mut game = room(0, &[PLAYER]);
+        game.init_new(2, 1, 1).unwrap();
+        assert!(game.player.psprites[0].state.is_some());
+        place_player(&mut game, 500, 500, 0).unwrap();
+        assert!(game.player.psprites.iter().all(|p| p.state.is_none()));
+    }
 
     #[test]
     fn directives_need_all_their_numbers() {

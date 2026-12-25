@@ -422,6 +422,7 @@ mod tests {
         let mut game = room(0, things);
         game.init_new(2, 1, 1).unwrap();
         game.player.viewz = 41 * FRACUNIT;
+        game.player.psprites = Default::default();
         // The level is loaded; from here on only the pictures are read.
         game.wad = sprites;
         (game, r)

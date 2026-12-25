@@ -669,6 +669,8 @@ mod tests {
             let mut game = room(0, &[&[200, 128, angle, 1, 7]]);
             game.init_new(2, 1, 1).unwrap();
             game.player.viewz = 41 * FRACUNIT;
+            // There is no picture of the weapon.
+            game.player.psprites = Default::default();
             let mut r = renderer(7, 9, false);
             let mut screen = vec![0; WIDTH * HEIGHT];
             r.render_player_view(&mut game, &mut screen).unwrap();

@@ -60,6 +60,8 @@ pub struct Sector {
     pub soundorg: (Fixed, Fixed),
     /// The first thing in it; `Mobj::snext` leads to the others.
     pub thinglist: Option<ThinkerId>,
+    /// Who made the last noise that was heard here.
+    pub soundtarget: Option<ThinkerId>,
     /// The thinker that moves it.
     pub specialdata: Option<ThinkerId>,
     /// The lines around it, in the order of their numbers.
@@ -487,7 +489,7 @@ impl Level {
     }
 
     /// The sectors that `next_sector` finds around a sector.
-    fn neighbours(&self, sector: usize) -> impl Iterator<Item = &Sector> {
+    pub(crate) fn neighbours(&self, sector: usize) -> impl Iterator<Item = &Sector> {
         self.sectors[sector]
             .lines
             .iter()
