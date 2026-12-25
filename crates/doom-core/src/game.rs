@@ -57,7 +57,7 @@ pub enum GameMode {
 impl GameMode {
     /// `D_IdentifyVersion`, except that DOOM II is known by its first level,
     /// not by the name of the file.
-    fn of(wad: &Wad) -> GameMode {
+    pub fn of(wad: &Wad) -> GameMode {
         let has = |name| wad.check_num_for_name(name).is_some();
         if has("MAP01") {
             GameMode::Commercial
@@ -263,6 +263,8 @@ pub struct Game {
     /// one, `load_slot` for `GameAction::LoadGame`.
     pub saves: [Option<Save>; SAVEFILES],
     pub save_slot: usize,
+    /// The game that was saved last, until somebody takes it to a file.
+    pub just_saved: Option<usize>,
     pub save_description: String,
     pub load_slot: usize,
     /// The size of the view that a loaded game was to be shown with.
@@ -381,6 +383,7 @@ impl Game {
             new_game: (0, 0, 0),
             saves: Default::default(),
             save_slot: 0,
+            just_saved: None,
             save_description: String::new(),
             load_slot: 0,
             early_size: None,

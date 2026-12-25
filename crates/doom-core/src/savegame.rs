@@ -1,6 +1,7 @@
 //! Saved games (`p_saveg.c`, and `G_DoSaveGame` and `G_DoLoadGame` in
-//! `g_game.c`). They stay in memory. The original's files matter for two
-//! reasons: what they leave out is lost, and they must not be too long.
+//! `g_game.c`). Here they stay in memory; `savefile` turns one into bytes. The
+//! original's files matter for two reasons: what they leave out is lost, and
+//! they must not be too long.
 
 use crate::{
     fixed::{Fixed, FRACBITS},
@@ -33,17 +34,17 @@ const SIDE_SIZE: usize = 10;
 #[derive(Debug, Clone)]
 pub struct Save {
     pub description: String,
-    skill: i32,
-    episode: i32,
-    map: i32,
-    leveltime: i32,
-    player: Player,
-    sectors: Vec<Sector>,
-    lines: Vec<Line>,
-    sides: Vec<Side>,
-    things: Vec<Mobj>,
+    pub(crate) skill: i32,
+    pub(crate) episode: i32,
+    pub(crate) map: i32,
+    pub(crate) leveltime: i32,
+    pub(crate) player: Player,
+    pub(crate) sectors: Vec<Sector>,
+    pub(crate) lines: Vec<Line>,
+    pub(crate) sides: Vec<Side>,
+    pub(crate) things: Vec<Mobj>,
     /// Everything else that acts, but for a few that are forgotten.
-    specials: Vec<Thinker>,
+    pub(crate) specials: Vec<Thinker>,
 }
 
 /// A height or an offset, without what is behind the point.
@@ -136,6 +137,7 @@ impl Game {
             return Err(Stop::Fatal("Savegame buffer overrun".into()));
         }
         self.saves[self.save_slot] = Some(save);
+        self.just_saved = Some(self.save_slot);
         self.action = GameAction::Nothing;
         self.tell(GGSAVED);
         Ok(())

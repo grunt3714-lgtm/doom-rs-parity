@@ -402,7 +402,70 @@ fn fill_in(game: &Game, format: &str, text: &str, size: usize) -> Result<String,
     Ok(cut(format!("{before}{text}{after}"), size))
 }
 
+/// The settings that are kept from one run to the next, with their names in the
+/// original's `default.cfg` and their greatest values.
+const SETTINGS: [(&str, i32); 7] = [
+    ("mouse_sensitivity", 9),
+    ("sfx_volume", 15),
+    ("music_volume", 15),
+    ("show_messages", 1),
+    ("screenblocks", 11),
+    ("detaillevel", 1),
+    ("usegamma", GAMMA_MESSAGES.len() as i32 - 1),
+];
+
 impl Game {
+    /// Every setting: its name and its value.
+    pub fn settings(&self) -> impl Iterator<Item = (&'static str, i32)> {
+        let m = &self.menu;
+        let values = [
+            m.sensitivity,
+            m.sfx_volume,
+            m.music_volume,
+            i32::from(m.show_messages),
+            m.blocks,
+            i32::from(m.low_detail),
+            m.gamma as i32,
+        ];
+        SETTINGS.into_iter().zip(values).map(|((name, _), value)| (name, value))
+    }
+
+    /// Changes a setting before the first frame. False if there is no such
+    /// setting or it cannot have this value.
+    pub fn set(&mut self, name: &str, value: i32) -> bool {
+        let least = if name == "screenblocks" { 3 } else { 0 };
+        let known = |&(n, most): &(&str, i32)| n == name && (least..=most).contains(&value);
+        if !SETTINGS.iter().any(known) {
+            return false;
+        }
+        let m = &mut self.menu;
+        match name {
+            "mouse_sensitivity" => m.sensitivity = value,
+            "sfx_volume" => {
+                m.sfx_volume = value;
+                self.sfx_volume = value * 8;
+            }
+            "music_volume" => {
+                m.music_volume = value;
+                self.sound.set_music_volume(value * 8);
+            }
+            "show_messages" => m.show_messages = value != 0,
+            "usegamma" => {
+                m.gamma = value as usize;
+                m.new_gamma = true;
+            }
+            _ => {
+                if name == "screenblocks" {
+                    m.blocks = value;
+                } else {
+                    m.low_detail = value != 0;
+                }
+                m.new_size = Some((m.blocks, m.low_detail));
+            }
+        }
+        true
+    }
+
     fn menu_noise(&mut self, sfx: i32) {
         self.start_sound(SoundOrigin::Nowhere, sfx);
     }

@@ -7,6 +7,7 @@ use crate::{
     intermission::FinaleStage,
     stop::Stop,
 };
+use std::collections::VecDeque;
 
 /// The codes of keys that are no characters (`doomkeys.h`).
 pub mod keys {
@@ -102,11 +103,12 @@ impl DoubleClick {
     }
 }
 
-/// The events of a script, and what they did to the keyboard and the mouse.
+/// The events that wait for the next tic, and what the others did to the keyboard and the mouse.
 #[derive(Debug, Clone)]
 pub struct Input {
-    /// Each with the poll that finds it, in the order of the script.
-    events: std::vec::IntoIter<(i32, Event)>,
+    /// Each with the poll that finds it, in the order of the script. Those of
+    /// a real keyboard and mouse have 0, the next one.
+    events: VecDeque<(i32, Event)>,
     /// How often the game asked for events: once in a tic.
     polls: i32,
 
@@ -134,7 +136,7 @@ impl Default for Input {
 impl Input {
     pub(crate) fn new(events: Vec<(i32, Event)>) -> Input {
         Input {
-            events: events.into_iter(),
+            events: events.into(),
             polls: 0,
             down: [false; 256],
             buttons: [false; 4],
@@ -147,13 +149,17 @@ impl Input {
         }
     }
 
+    /// `D_PostEvent`: something that happened just now.
+    pub fn post(&mut self, event: Event) {
+        self.events.push_back((0, event));
+    }
+
     /// `I_StartTic`: what happened since the last tic.
     fn poll(&mut self) -> Vec<Event> {
         self.polls += 1;
         // An event waits for those before it, even if its time has come.
-        let waiting = self.events.as_slice();
-        let count = waiting.iter().take_while(|(tic, _)| *tic <= self.polls).count();
-        let mut events: Vec<Event> = self.events.by_ref().take(count).map(|(_, e)| e).collect();
+        let count = self.events.iter().take_while(|(tic, _)| *tic <= self.polls).count();
+        let mut events: Vec<Event> = self.events.drain(..count).map(|(_, e)| e).collect();
         // A full round of the ring looks like nothing at all.
         events.drain(..count / MAXEVENTS * MAXEVENTS);
         events
