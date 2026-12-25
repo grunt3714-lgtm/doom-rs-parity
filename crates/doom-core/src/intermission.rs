@@ -1,8 +1,8 @@
 //! What comes after a level (`G_DoCompleted` and what follows it in
 //! `g_game.c`): the statistics (`wi_stuff.c`) and the story texts
 //! (`f_finale.c`): when the game goes on, and where. How they look is in
-//! `stats_screen` and `finale`. The pictures and the cast of monsters after the
-//! last text are not ported yet.
+//! `stats_screen` and `finale`. The cast of monsters after the last text is not
+//! ported yet.
 
 use crate::{
     finale,
@@ -10,8 +10,8 @@ use crate::{
     info::MF_SHADOW,
     sound::SoundOrigin,
     sounds::{
-        MUS_DM2INT, MUS_INTER, MUS_READ_M, MUS_VICTOR, SFX_BAREXP, SFX_PISTOL, SFX_PLDETH,
-        SFX_SGCOCK,
+        MUS_BUNNY, MUS_DM2INT, MUS_INTER, MUS_READ_M, MUS_VICTOR, SFX_BAREXP, SFX_PISTOL,
+        SFX_PLDETH, SFX_SGCOCK,
     },
     stats_screen::AnimState,
     stop::Stop,
@@ -412,6 +412,10 @@ impl Game {
             if self.finalecount > letters * TEXTSPEED + TEXTWAIT {
                 self.finale_stage = FinaleStage::ArtScreen;
                 self.finalecount = 0;
+                self.force_wipe = true;
+                if self.episode == 3 {
+                    self.change_music(MUS_BUNNY, false);
+                }
             }
         }
     }
@@ -491,11 +495,14 @@ mod tests {
         g.init_new(2, 1, 1).unwrap();
         g.map = 8;
         g.start_finale();
+        g.force_wipe = false;
         let letters = g.defs.strings.get(crate::strings::E1TEXT).len() as i32;
         let tics = (1..).find(|_| {
+            assert!(!g.force_wipe);
             g.finale_ticker();
             g.finale_stage == FinaleStage::ArtScreen
         });
+        assert!(g.force_wipe);
         assert_eq!(tics, Some(letters * TEXTSPEED + TEXTWAIT + 1));
     }
 

@@ -62,8 +62,8 @@ fn run_frames(
     out: &mut String,
 ) -> Result<(), Stop> {
     show.begin()?;
-    // The end pictures that are not ported change nothing in the state, unless
-    // there are keys or a mouse: the time of their melt counts for the menu.
+    // The cast, which is not ported, changes nothing in the state, unless there
+    // are keys or a mouse: the time of its melt counts for the menu.
     show.skip_unported = output == Output::State && script.events.is_empty();
     let (mut frame, mut tic) = (0, 0);
     while output == Output::State || frame != script.tics {
@@ -102,7 +102,7 @@ pub struct Show {
     display: Display,
     /// The samples of the last frame: left, right, left...
     pcm: [i16; SAMPLES_PER_TIC * 2],
-    /// End pictures that are not ported are left out. Otherwise they stop it.
+    /// The cast, which is not ported, is left out. Otherwise it stops the game.
     skip_unported: bool,
 }
 

@@ -377,6 +377,8 @@ pub struct Game {
     /// What the end of an episode shows, and `finalecount`: for how long.
     pub finale_stage: FinaleStage,
     pub finalecount: i32,
+    /// `laststage` of `F_BunnyScroll`: how much of "The End" is there.
+    pub finale_end: i32,
 
     pub status: Status,
     pub messages: Messages,
@@ -477,6 +479,7 @@ impl Game {
             intermission: None,
             finale_stage: FinaleStage::Text,
             finalecount: 0,
+            finale_end: 0,
             status: Status::default(),
             messages: Messages::default(),
             force_wipe: false,
