@@ -70,6 +70,19 @@ struct ViewSize {
     scalelight: [[u8; MAXLIGHTSCALE]; LIGHTLEVELS],
 }
 
+/// Where the view is on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// `viewwindowx`, `viewwindowy`
+    pub x: i32,
+    pub y: i32,
+    /// `viewwidth`: in low detail half of `width`.
+    pub columns: i32,
+    /// `scaledviewwidth`
+    pub width: i32,
+    pub height: i32,
+}
+
 /// The darkest table of a light level, before distance makes it brighter.
 fn start_map(light: usize) -> i32 {
     (LIGHTLEVELS - 1 - light) as i32 * 2 * NUMCOLORMAPS / LIGHTLEVELS as i32
@@ -288,6 +301,17 @@ impl Renderer {
     /// `R_ExecuteSetViewSize`
     pub fn set_view_size(&mut self, blocks: i32, low_detail: bool) {
         self.size = ViewSize::new(blocks, low_detail);
+    }
+
+    pub fn window(&self) -> Window {
+        let size = &self.size;
+        Window {
+            x: size.window.0,
+            y: size.window.1,
+            columns: size.width,
+            width: size.width << size.detailshift,
+            height: size.height,
+        }
     }
 
     /// `R_RenderPlayerView`: draws what the player sees on the screen, and
@@ -631,7 +655,11 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::{
-        game::tests::room, level::ML_MAPPED, render::draw::WallColumn, video::Column,
+        game::tests::{room, PLAYER},
+        level::ML_MAPPED,
+        render::draw::WallColumn,
+        stop::Stop,
+        video::Column,
         wad::tests::build,
     };
 
@@ -737,5 +765,22 @@ mod tests {
         assert_eq!(screen.iter().filter(|&&p| p == 3).count(), 4);
         c.yh = 200;
         assert!(r.draw_column(&mut screen, &c).is_err());
+    }
+
+    #[test]
+    fn a_thing_without_a_picture_ends_the_game_when_it_is_drawn() {
+        let mut game = room(0, &[PLAYER]);
+        let mut demo = vec![109, 2, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0];
+        demo.extend([0; 4 * 9]);
+        game.play_demo(demo).unwrap();
+        game.ticker().unwrap();
+        game.ticker().unwrap();
+
+        // Nothing has a picture here, not even the weapon.
+        let mut screen = vec![0; WIDTH * HEIGHT];
+        let mut renderer = renderer(0, 10, false);
+        let stop = Stop::from(renderer.render_player_view(&mut game, &mut screen).unwrap_err());
+        assert!(matches!(&stop, Stop::Fatal(why) if why.contains("invalid sprite frame")));
+        assert_eq!(game.ending(stop), Stop::Quit);
     }
 }

@@ -7,11 +7,11 @@ use crate::{
     game::{Game, GameMode, PlayerState, CF_NOMOMENTUM, SK_BABY, SK_NIGHTMARE, TICRATE},
     info::*,
     level::MapThing,
-    sound::SoundOrigin,
     sounds::{SFX_OOF, SFX_TELEPT},
     stop::Stop,
     tables::{finecosine, point_to_angle2, Angle, ANG45, ANGLETOFINESHIFT, FINESINE},
     thinker::{Thinker, ThinkerId},
+    sound::SoundOrigin,
 };
 
 /// `ONFLOORZ`: as a height, "on the floor".
@@ -629,7 +629,10 @@ impl Game {
         player.extralight = 0;
         player.fixedcolormap = 0;
         player.viewheight = VIEWHEIGHT;
-        self.setup_psprites()
+        self.setup_psprites()?;
+        self.start_status();
+        self.start_messages();
+        Ok(())
     }
 
     /// `P_SetThingPosition`: links a thing to the sector and the block it is

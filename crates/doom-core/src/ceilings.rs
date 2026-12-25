@@ -4,10 +4,10 @@ use crate::{
     fixed::{Fixed, FRACUNIT},
     floors::{Plane, Step},
     game::Game,
-    sound::SoundOrigin,
     sounds::{SFX_PSTOP, SFX_STNMOV},
     stop::Stop,
     thinker::{Thinker, ThinkerId},
+    sound::SoundOrigin,
 };
 
 const CEILSPEED: Fixed = FRACUNIT;

@@ -8,15 +8,17 @@ use crate::{
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
-    intermission::Intermission,
+    intermission::{FinaleStage, Intermission},
     items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
     maputl::{Divline, Opening},
     movement::Move,
     plats::MAXPLATS,
+    messages::Messages,
     random::Random,
     sound::Sound,
     spec::{Button, MAXBUTTONS},
+    status::Status,
     stop::Stop,
     switches::init_switches,
     textures::{Flats, Textures},
@@ -176,6 +178,8 @@ pub struct Player {
     pub killcount: i32,
     pub itemcount: i32,
     pub secretcount: i32,
+    /// Has been to the secret level.
+    pub didsecret: bool,
     pub message: Option<String>,
     pub damagecount: i32,
     pub bonuscount: i32,
@@ -230,9 +234,6 @@ pub struct Game {
     pub respawn: bool,
 
     pub gamestate: GameState,
-    /// `wipegamestate`: what the last frame showed. When it is something else
-    /// the screen melts, and also when it is unknown.
-    pub shown: Option<GameState>,
     pub action: GameAction,
     /// The demo that is played, if there is one.
     pub demo: Option<Demo>,
@@ -297,11 +298,14 @@ pub struct Game {
     pub next_map: i32,
     /// The screen with the statistics, after the first level.
     pub intermission: Option<Intermission>,
-    /// `finalecount`: how long the story text has been there.
+    /// What the end of an episode shows, and `finalecount`: for how long.
+    pub finale_stage: FinaleStage,
     pub finalecount: i32,
-    /// The last text is over: a picture (`F_STAGE_ARTSCREEN`) or the cast
-    /// should follow, but neither is ported yet.
-    pub text_over: bool,
+
+    pub status: Status,
+    pub messages: Messages,
+    /// The next picture starts with a melt, whatever the last one showed.
+    pub force_wipe: bool,
 }
 
 impl Game {
@@ -324,7 +328,6 @@ impl Game {
             fast: false,
             respawn: false,
             gamestate: GameState::DemoScreen,
-            shown: Some(GameState::DemoScreen),
             action: GameAction::Nothing,
             demo: None,
             gametic: 0,
@@ -363,8 +366,11 @@ impl Game {
             secret_exit: false,
             next_map: 1,
             intermission: None,
+            finale_stage: FinaleStage::Text,
             finalecount: 0,
-            text_over: false,
+            status: Status::default(),
+            messages: Messages::default(),
+            force_wipe: false,
         })
     }
 
@@ -432,10 +438,8 @@ impl Game {
     pub fn load_level(&mut self) -> Result<(), Stop> {
         let sky = self.defs.strings.get("F_SKY1");
         self.sky_flat = self.flats.num_for_name(&self.wad, sky)?;
-        if self.shown == Some(GameState::Level) {
-            self.shown = None;
-        }
         self.gamestate = GameState::Level;
+        self.force_wipe = true;
         self.turbodetected = false;
         if self.player.state == PlayerState::Dead {
             self.player.state = PlayerState::Reborn;

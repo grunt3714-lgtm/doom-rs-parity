@@ -5,10 +5,10 @@ use crate::{
     fixed::{Fixed, FRACUNIT},
     game::Game,
     level::{Sector, ML_TWOSIDED},
-    sound::SoundOrigin,
     sounds::{SFX_PSTOP, SFX_STNMOV},
     stop::Stop,
     thinker::{Thinker, ThinkerId},
+    sound::SoundOrigin,
 };
 
 pub(crate) const FLOORSPEED: Fixed = FRACUNIT;

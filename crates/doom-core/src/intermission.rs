@@ -1,29 +1,27 @@
 //! What comes after a level (`G_DoCompleted` and what follows it in
 //! `g_game.c`): the statistics (`wi_stuff.c`) and the story texts
-//! (`f_finale.c`), as far as they decide when the game goes on, and where, and
-//! how they sound. How they look, and what comes after the last text, is not
-//! ported yet.
+//! (`f_finale.c`): when the game goes on, and where. How they look is in
+//! `stats_screen` and `finale`. The pictures and the cast of monsters after the
+//! last text are not ported yet.
 
 use crate::{
+    finale,
     game::{Game, GameAction, GameMode, GameState, BT_ATTACK, BT_USE, TICRATE},
     info::MF_SHADOW,
-    random::Random,
     sound::SoundOrigin,
-    sounds::*,
+    sounds::{
+        MUS_DM2INT, MUS_INTER, MUS_READ_M, MUS_VICTOR, SFX_BAREXP, SFX_PISTOL, SFX_SGCOCK,
+    },
+    stats_screen::AnimState,
     stop::Stop,
-    strings::{E1TEXT, E2TEXT, E3TEXT, E4TEXT},
 };
 
 /// `SHOWNEXTLOCDELAY`: seconds that the map with the next level stays.
 const SHOWNEXTLOCDELAY: i32 = 4;
 
-/// `TEXTSPEED` and `TEXTWAIT`: tics for a letter of a story text, and after it.
-const TEXTSPEED: usize = 3;
-const TEXTWAIT: usize = 250;
-
-/// `NUMANIMS` for the maps of the first three episodes, but only of the
-/// pictures on them that start to move at a random time.
-const RANDOM_ANIMS: [usize; 3] = [10, 0, 6];
+/// `TEXTSPEED` and `TEXTWAIT`: tics for each letter of a story, and after it.
+pub(crate) const TEXTSPEED: i32 = 3;
+const TEXTWAIT: i32 = 250;
 
 /// `pars`: the seconds that the levels of the first three episodes should take.
 const PARS: [[i32; 9]; 3] = [
@@ -39,9 +37,10 @@ const CPARS: [i32; 32] = [
 ];
 
 /// `stateenum_t`: what the screen between two levels shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stage {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Stage {
     /// The numbers of the last level.
+    #[default]
     StatCount,
     /// The map with the next one.
     ShowNextLoc,
@@ -49,14 +48,31 @@ enum Stage {
     NoState,
 }
 
-/// The variables of `wi_stuff.c` that measure time.
-#[derive(Debug, Clone)]
+/// `finalestage_t`: what the end of an episode shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinaleStage {
+    Text,
+    ArtScreen,
+    Cast,
+}
+
+/// `wbstartstruct_t` and the variables of `wi_stuff.c`.
+#[derive(Debug, Clone, Default)]
 pub struct Intermission {
-    stage: Stage,
+    /// The episode, the level that was left and the next one, counted from 0.
+    /// DOOM II has no episodes.
+    pub(crate) episode: Option<usize>,
+    pub(crate) last: i32,
+    pub(crate) next: i32,
+    /// Whether the player has been in the secret level.
+    pub(crate) didsecret: bool,
+    pub(crate) stage: Stage,
     /// `bcnt`: tics since the start.
-    tics: i32,
-    /// How many numbers the moving pictures take when a map is shown.
-    random_anims: usize,
+    pub(crate) tics: i32,
+    /// `snl_pointeron`: whether the map shows where the player goes.
+    pub(crate) pointer_on: bool,
+    /// What moves on the map.
+    pub(crate) anims: Vec<AnimState>,
     /// `acceleratestage`: the player does not want to wait.
     hurry: bool,
     /// `cnt`: tics left of the stage.
@@ -67,9 +83,9 @@ pub struct Intermission {
     pause: i32,
     /// `cnt_kills`, `cnt_items` and `cnt_secret`, in percent, and what they
     /// count up to.
-    parts: [(i32, i32); 3],
+    pub(crate) parts: [(i32, i32); 3],
     /// `cnt_time` and `cnt_par`, in seconds, and what they count up to.
-    times: [(i32, i32); 2],
+    pub(crate) times: [(i32, i32); 2],
 }
 
 /// Counts on by `step`. Whether the number is at its end.
@@ -83,24 +99,23 @@ impl Intermission {
         self.stage = stage;
         self.hurry = false;
         self.count = count;
+        // It blinks before, and stays at the end.
+        self.pointer_on |= stage == Stage::NoState;
     }
 
-    /// `WI_initAnimatedBack`, as far as others notice it.
-    fn start_anims(&self, random: &mut Random) {
-        (0..self.random_anims).for_each(|_| _ = random.m_random());
-    }
-
-    /// `WI_updateStats`. The sounds that are heard go to `sounds`.
-    fn count_stats(&mut self, commercial: bool, random: &mut Random, sounds: &mut Vec<i32>) {
+    /// `WI_updateStats`. Returns the sounds for it.
+    fn count_stats(&mut self, commercial: bool) -> [Option<i32>; 2] {
+        let mut sounds = [None; 2];
         if self.hurry && self.step != 10 {
             // All at once.
             self.hurry = false;
             self.parts.iter_mut().chain(&mut self.times).for_each(|n| n.0 = n.1);
             self.step = 10;
-            sounds.push(SFX_BAREXP);
+            sounds[0] = Some(SFX_BAREXP);
         }
-        if matches!(self.step, 2 | 4 | 6 | 8) && self.tics & 3 == 0 {
-            sounds.push(SFX_PISTOL);
+        let counts = matches!(self.step, 2 | 4 | 6 | 8);
+        if counts && self.tics & 3 == 0 {
+            sounds[0] = Some(SFX_PISTOL);
         }
         let done = match self.step {
             2 | 4 | 6 => count_up(&mut self.parts[self.step / 2 - 1], 2),
@@ -109,17 +124,17 @@ impl Intermission {
                 // Both go on until both are done.
                 count_up(time, 3) & count_up(par, 3)
             }
-            10 if self.hurry => {
-                sounds.push(SFX_SGCOCK);
-                if commercial {
-                    self.show(Stage::NoState, 10);
-                } else {
-                    self.show(Stage::ShowNextLoc, SHOWNEXTLOCDELAY * TICRATE);
-                    self.start_anims(random);
+            10 => {
+                if self.hurry {
+                    sounds[1] = Some(SFX_SGCOCK);
+                    if commercial {
+                        self.show(Stage::NoState, 10);
+                    } else {
+                        self.show(Stage::ShowNextLoc, SHOWNEXTLOCDELAY * TICRATE);
+                    }
                 }
-                return;
+                false
             }
-            10 => false,
             _ => {
                 self.pause -= 1;
                 if self.pause == 0 {
@@ -128,26 +143,33 @@ impl Intermission {
                 self.pause == TICRATE
             }
         };
-        if done && self.step % 2 == 0 {
-            sounds.push(SFX_BAREXP);
+        if counts && done {
+            sounds[1] = Some(SFX_BAREXP);
         }
         self.step += usize::from(done);
+        sounds
     }
 
-    /// `WI_Ticker`, after the buttons. Whether the next level can start.
-    fn think(&mut self, commercial: bool, random: &mut Random, sounds: &mut Vec<i32>) -> bool {
+    /// `WI_Ticker`, after the buttons. Returns the sounds for it.
+    fn think(&mut self, commercial: bool) -> [Option<i32>; 2] {
+        self.update_anims();
         if self.stage == Stage::StatCount {
-            self.count_stats(commercial, random, sounds);
-            return false;
+            return self.count_stats(commercial);
         }
         self.count -= 1;
         if self.stage == Stage::ShowNextLoc {
             if self.count == 0 || self.hurry {
                 self.show(Stage::NoState, 10);
+            } else {
+                self.pointer_on = self.count & 31 < 20;
             }
-            return false;
         }
-        self.count == 0
+        [None; 2]
+    }
+
+    /// Whether the next level can start.
+    fn is_over(&self) -> bool {
+        self.stage == Stage::NoState && self.count == 0
     }
 }
 
@@ -173,6 +195,9 @@ impl Game {
         if !commercial && self.map == 8 {
             self.action = GameAction::Victory;
             return;
+        }
+        if !commercial && self.map == 9 {
+            self.player.didsecret = true;
         }
 
         self.next_map = match (commercial, self.secret_exit, self.map) {
@@ -208,11 +233,16 @@ impl Game {
             (-1, count.wrapping_mul(100) / total)
         };
         // `WI_Start`
-        let map = usize::try_from(self.episode - 1).ok().filter(|_| !commercial);
-        let intermission = Intermission {
+        let mut intermission = Intermission {
+            episode: (!commercial).then_some(self.episode as usize - 1),
+            last: self.map - 1,
+            next: self.next_map - 1,
+            didsecret: p.didsecret,
             stage: Stage::StatCount,
             tics: 0,
-            random_anims: map.and_then(|map| RANDOM_ANIMS.get(map)).copied().unwrap_or(0),
+            // The original never turns it off for a new level.
+            pointer_on: self.intermission.as_ref().is_some_and(|i| i.pointer_on),
+            anims: Vec::new(),
             hurry: false,
             count: 0,
             step: 1,
@@ -231,14 +261,6 @@ impl Game {
 
     /// `WI_Ticker`
     pub(crate) fn intermission_ticker(&mut self) {
-        let commercial = self.mode == GameMode::Commercial;
-        if let Some(intermission) = &mut self.intermission {
-            intermission.tics = intermission.tics.wrapping_add(1);
-            if intermission.tics == 1 {
-                self.change_music(if commercial { MUS_DM2INT } else { MUS_INTER }, true);
-            }
-        }
-
         // `WI_checkForAccelerate`
         let player = &mut self.player;
         let buttons = player.cmd.buttons;
@@ -246,21 +268,35 @@ impl Game {
         let pressed = (attack && !player.attackdown) || (usage && !player.usedown);
         (player.attackdown, player.usedown) = (attack, usage);
 
-        let mut sounds = Vec::new();
-        if let Some(intermission) = &mut self.intermission {
-            intermission.hurry |= pressed;
-            if intermission.think(commercial, &mut self.random, &mut sounds) {
-                self.world_done();
-            }
+        let commercial = self.mode == GameMode::Commercial;
+        let Some(intermission) = &mut self.intermission else {
+            return;
+        };
+        intermission.tics = intermission.tics.wrapping_add(1);
+        intermission.hurry |= pressed;
+        let stage = intermission.stage;
+        let sounds = intermission.think(commercial);
+        let shows_map = intermission.stage == Stage::ShowNextLoc && stage != Stage::ShowNextLoc;
+        let is_over = intermission.is_over();
+        if intermission.tics == 1 {
+            self.change_music(if commercial { MUS_DM2INT } else { MUS_INTER }, true);
         }
-        for sound in sounds {
+        for sound in sounds.into_iter().flatten() {
             self.start_sound(SoundOrigin::Nowhere, sound);
+        }
+        if let Some(intermission) = self.intermission.as_mut().filter(|_| shows_map) {
+            // Its random numbers come after the sound's.
+            intermission.start_anims(&mut self.random);
+        }
+        if is_over {
+            self.world_done();
         }
     }
 
     /// `G_WorldDone`: a story text comes before some levels of DOOM II.
     fn world_done(&mut self) {
         self.action = GameAction::WorldDone;
+        self.player.didsecret |= self.secret_exit;
         let has_text = match self.map {
             6 | 11 | 20 | 30 => true,
             15 | 31 => self.secret_exit,
@@ -281,34 +317,34 @@ impl Game {
     pub(crate) fn start_finale(&mut self) {
         self.action = GameAction::Nothing;
         self.gamestate = GameState::Finale;
+        self.finale_stage = FinaleStage::Text;
+        self.finalecount = 0;
         let commercial = self.mode == GameMode::Commercial;
         self.change_music(if commercial { MUS_READ_M } else { MUS_VICTOR }, true);
-        self.finalecount = 0;
     }
 
     /// `F_Ticker`: in DOOM II a button ends the text, except after the last
-    /// level, where the cast comes. The other games stay here for ever.
+    /// level, where the cast comes. The other games stay here for ever, with a
+    /// picture after the text.
     pub(crate) fn finale_ticker(&mut self) {
-        let skips = self.finalecount > 50 && self.player.cmd.buttons != 0;
         let commercial = self.mode == GameMode::Commercial;
-        if commercial && skips {
+        if commercial && self.finalecount > 50 && self.player.cmd.buttons != 0 {
             if self.map == 30 {
-                self.text_over = true;
+                self.finale_stage = FinaleStage::Cast;
             } else {
                 self.action = GameAction::WorldDone;
             }
         }
         self.finalecount = self.finalecount.wrapping_add(1);
-
-        if !commercial {
-            let text = match self.episode {
-                1 => E1TEXT,
-                2 => E2TEXT,
-                3 => E3TEXT,
-                _ => E4TEXT,
-            };
-            let tics = self.defs.strings.get(text).len() * TEXTSPEED + TEXTWAIT;
-            self.text_over |= self.finalecount as usize > tics;
+        if commercial || self.finale_stage != FinaleStage::Text {
+            return;
+        }
+        if let Some((_, text)) = finale::story(self) {
+            let letters = self.defs.strings.get(text).len() as i32;
+            if self.finalecount > letters * TEXTSPEED + TEXTWAIT {
+                self.finale_stage = FinaleStage::ArtScreen;
+                self.finalecount = 0;
+            }
         }
     }
 }
@@ -363,6 +399,36 @@ mod tests {
         g.player.cmd.buttons = BT_USE;
         (0..99).for_each(|_| g.finale_ticker());
         assert_eq!((g.gamestate, g.action), (GameState::Finale, GameAction::Nothing));
+    }
+
+    #[test]
+    fn the_player_stays_on_the_map() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        g.do_completed();
+        assert!(!g.intermission.as_ref().unwrap().pointer_on);
+        // The numbers at once, the map, the moment after it.
+        for buttons in [0, BT_USE, 0, BT_USE, 0, BT_USE] {
+            g.player.cmd.buttons = buttons;
+            g.intermission_ticker();
+        }
+        // The original does not take it away before the next map.
+        g.do_completed();
+        assert!(g.intermission.as_ref().unwrap().pointer_on);
+    }
+
+    #[test]
+    fn a_story_ends_with_a_picture() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        g.map = 8;
+        g.start_finale();
+        let letters = g.defs.strings.get(crate::strings::E1TEXT).len() as i32;
+        let tics = (1..).find(|_| {
+            g.finale_ticker();
+            g.finale_stage == FinaleStage::ArtScreen
+        });
+        assert_eq!(tics, Some(letters * TEXTSPEED + TEXTWAIT + 1));
     }
 
     #[test]

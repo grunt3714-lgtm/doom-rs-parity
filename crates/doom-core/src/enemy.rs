@@ -9,11 +9,11 @@ use crate::{
     info::*,
     level::{ML_SOUNDBLOCK, ML_TWOSIDED},
     mobj::FLOATSPEED,
-    sound::SoundOrigin,
     sounds::*,
     stop::Stop,
     tables::{point_to_angle2, ANG270, ANG45, ANG90},
     thinker::ThinkerId,
+    sound::SoundOrigin,
 };
 
 // `dirtype_t`: where a monster goes, in steps of 45 degrees.

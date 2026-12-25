@@ -11,11 +11,11 @@ use crate::{
         ML_BLOCKMONSTERS, ML_TWOSIDED,
     },
     maputl::Intercept,
-    sound::SoundOrigin,
     sounds::SFX_NOWAY,
     stop::Stop,
     tables::{finecosine, point_to_angle2, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::ThinkerId,
+    sound::SoundOrigin,
 };
 
 /// The highest step that a thing can take.

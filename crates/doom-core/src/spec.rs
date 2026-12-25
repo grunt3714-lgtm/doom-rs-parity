@@ -11,10 +11,10 @@ use crate::{
     info::*,
     items::PW_IRONFEET,
     plats::{PlatKind, MAXPLATS},
-    sound::SoundOrigin,
     sounds::SFX_SWTCHN,
     stop::Stop,
     thinker::{Thinker, ThinkerId},
+    sound::SoundOrigin,
 };
 
 const STROBEBRIGHT: i32 = 5;

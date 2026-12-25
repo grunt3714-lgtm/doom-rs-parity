@@ -7,12 +7,12 @@ use crate::{
         Game, IT_BLUECARD, IT_BLUESKULL, IT_REDCARD, IT_REDSKULL, IT_YELLOWCARD, IT_YELLOWSKULL,
         TICRATE,
     },
-    sound::SoundOrigin,
     sounds::{SFX_BDCLS, SFX_BDOPN, SFX_DORCLS, SFX_DOROPN, SFX_OOF},
     spec::{Door, DoorKind},
     stop::Stop,
     strings::{PD_BLUEK, PD_BLUEO, PD_REDK, PD_REDO, PD_YELLOWK, PD_YELLOWO},
     thinker::{Thinker, ThinkerId},
+    sound::SoundOrigin,
 };
 
 pub(crate) const VDOORSPEED: Fixed = 2 * FRACUNIT;

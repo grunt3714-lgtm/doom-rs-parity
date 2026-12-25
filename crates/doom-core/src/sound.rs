@@ -458,16 +458,23 @@ mod tests {
 
     #[test]
     fn only_what_is_heard_takes_a_random_number() {
-        let taken = |x, sfx| {
-            let mut g = level(1, x);
+        let taken = |map, x, origin, sfx| {
+            let mut g = level(map, x);
             g.random.clear();
-            g.start_sound(SoundOrigin::Sector(0), sfx);
+            g.start_sound(origin, sfx);
             let next = g.random.m_random();
             g.random.clear();
             (0..9).position(|_| g.random.m_random() == next)
         };
-        assert_eq!(taken(64, SFX_OOF), Some(1));
-        assert_eq!(taken(64 + 1185, SFX_OOF), Some(0));
-        assert_eq!(taken(64, SFX_ITEMUP), Some(0));
+        let sector = SoundOrigin::Sector(0);
+        assert_eq!(taken(1, 64, sector, SFX_OOF), Some(1));
+        assert_eq!(taken(1, 64 + 1184, sector, SFX_OOF), Some(1));
+        // Volume 0 comes before the clipping distance.
+        assert_eq!(taken(1, 64 + 1185, sector, SFX_OOF), Some(0));
+        assert_eq!(taken(1, 64 + 9000, sector, SFX_OOF), Some(0));
+        assert_eq!(taken(8, 64 + 9000, sector, SFX_OOF), Some(1));
+        assert_eq!(taken(1, 64, SoundOrigin::Nowhere, SFX_OOF), Some(1));
+        assert_eq!(taken(1, 64, SoundOrigin::Nowhere, SFX_ITEMUP), Some(0));
+        assert_eq!(taken(1, 64 + 9000, SoundOrigin::Button(15), SFX_OOF), Some(1));
     }
 }

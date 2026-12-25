@@ -7,7 +7,6 @@ use crate::{
     game::{Game, GameMode, Player, PlayerState, Psprite, BT_ATTACK},
     info::*,
     items::*,
-    sound::SoundOrigin,
     sounds::*,
     stop::Stop,
     tables::{
@@ -15,6 +14,7 @@ use crate::{
         FINESINE,
     },
     thinker::ThinkerId,
+    sound::SoundOrigin,
 };
 
 /// Places in `Player::psprites`: the weapon and the flash of its muzzle.

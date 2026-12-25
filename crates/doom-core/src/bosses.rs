@@ -7,11 +7,11 @@ use crate::{
     game::{Game, GameMode, SK_EASY},
     info::*,
     mobj::Mobj,
-    sound::SoundOrigin,
     sounds::*,
     spec::DoorKind,
     stop::Stop,
     thinker::ThinkerId,
+    sound::SoundOrigin,
 };
 
 /// The room in `braintargets`.

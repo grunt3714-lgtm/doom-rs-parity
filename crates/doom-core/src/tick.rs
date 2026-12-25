@@ -152,8 +152,8 @@ impl Game {
         match self.gamestate {
             GameState::Level => {
                 self.level_ticker()?;
-                // `ST_Ticker` takes one for the player's face.
-                self.random.m_random();
+                self.status_ticker();
+                self.message_ticker();
             }
             GameState::Intermission => self.intermission_ticker(),
             GameState::Finale => self.finale_ticker(),
