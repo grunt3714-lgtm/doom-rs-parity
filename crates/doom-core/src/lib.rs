@@ -9,6 +9,7 @@ mod attack;
 pub mod automap;
 pub mod bosses;
 pub mod case;
+mod cast;
 pub mod ceilings;
 pub mod cheats;
 pub mod defs;

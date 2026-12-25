@@ -5,6 +5,7 @@
 use crate::{
     anims::PicAnims,
     automap::Automap,
+    cast::Cast,
     ceilings::MAXCEILINGS,
     cheats::CheatKeys,
     defs::Defs,
@@ -374,6 +375,7 @@ pub struct Game {
     /// What the end of an episode shows, and `finalecount`: for how long.
     pub finale_stage: FinaleStage,
     pub finalecount: i32,
+    pub cast: Cast,
     /// `laststage` of `F_BunnyScroll`: how much of "The End" is there.
     pub finale_end: i32,
 
@@ -475,6 +477,7 @@ impl Game {
             intermission: None,
             finale_stage: FinaleStage::Text,
             finalecount: 0,
+            cast: Cast::default(),
             finale_end: 0,
             status: Status::default(),
             messages: Messages::default(),
