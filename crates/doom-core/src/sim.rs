@@ -6,7 +6,7 @@ use crate::{
     fixed::{self, FRACUNIT},
     fnv,
     game::{Game, GameState},
-    info::NUMMOBJTYPES,
+    info::{MF_SHOOTABLE, NUMMOBJTYPES},
     mobj::ONFLOORZ,
     render::Renderer,
     stop::Stop,
@@ -50,6 +50,10 @@ enum Act {
     Spawn(i32, i32),
     /// `act` with HOW 3: a special for the player's sector.
     Sector(i32),
+    /// `exit`: the end of the level, or its secret end.
+    Exit(bool),
+    /// `kill`: everything that can be hurt but the player.
+    Kill,
     /// The name of a directive that needs what is not ported yet.
     Unported(&'static str),
 }
@@ -71,8 +75,8 @@ impl Script {
                 }
                 ("act", &[tic, _, special, 3, ..]) => acts.push((tic, Act::Sector(special))),
                 ("act", &[tic, _, _, _, ..]) => acts.push((tic, Act::Unported("act"))),
-                ("kill", &[tic, ..]) => acts.push((tic, Act::Unported("kill"))),
-                ("exit", &[tic, _, ..]) => acts.push((tic, Act::Unported("exit"))),
+                ("kill", &[tic, ..]) => acts.push((tic, Act::Kill)),
+                ("exit", &[tic, secret, ..]) => acts.push((tic, Act::Exit(secret != 0))),
                 ("args" | "key" | "mouse", _) => return Err(Failure::Unported(word.into())),
                 _ => {}
             }
@@ -123,7 +127,9 @@ fn run_tics(
             game.act(act)?;
         }
         game.ticker()?;
-        renderer.render_player_view(game, &mut screen)?;
+        if game.gamestate == GameState::Level {
+            renderer.render_player_view(game, &mut screen)?;
+        }
     }
 }
 
@@ -143,6 +149,18 @@ impl Game {
                 let y = mo.y.wrapping_add(fixed::mul(distance, FINESINE[fine]));
                 let id = self.spawn_mobj(x, y, ONFLOORZ, kind as usize % NUMMOBJTYPES);
                 self.thinkers[id].angle = angle.wrapping_add(ANG180);
+            }
+            Act::Exit(true) => self.secret_exit_level(),
+            Act::Exit(false) => self.exit_level(),
+            Act::Kill => {
+                let player = self.player_mo();
+                let ids: Vec<_> = self.thinkers.iter().map(|(id, _)| id).collect();
+                for id in ids {
+                    let victim = self.thinkers.mobj(id);
+                    if victim.is_some_and(|m| m.flags & MF_SHOOTABLE != 0 && !m.player) {
+                        self.damage_mobj(id, None, Some(player), 10000)?;
+                    }
+                }
             }
             Act::Sector(special) => {
                 let sector = self.level.subsectors[mo.subsector].sector;

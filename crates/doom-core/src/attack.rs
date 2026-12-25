@@ -30,7 +30,7 @@ impl Game {
         angle: Angle,
         distance: Fixed,
     ) -> (Point, Point, Fixed) {
-        let mo = shooter.and_then(|s| self.thinkers.mobj(s));
+        let mo = shooter.map(|s| &self.thinkers[s]);
         let (x, y, z, height) = mo.map_or((0, 0, 0, 0), |m| (m.x, m.y, m.z, m.height));
         let fine = (angle >> ANGLETOFINESHIFT) as usize;
         let units = distance >> FRACBITS;
@@ -50,6 +50,7 @@ impl Game {
         angle: Angle,
         distance: Fixed,
     ) -> Result<Option<(ThinkerId, Fixed)>, Stop> {
+        self.attackrange = distance;
         let (start, end, shootz) = self.shot(shooter, angle, distance);
         let (mut top, mut bottom) = (VIEWSLOPE, -VIEWSLOPE);
         let mut target = None;
@@ -121,6 +122,7 @@ impl Game {
         aimslope: Fixed,
         damage: i32,
     ) -> Result<(), Stop> {
+        self.attackrange = distance;
         let (start, end, shootz) = self.shot(Some(shooter), angle, distance);
         // `PTR_ShootTraverse`
         self.path_traverse(start, end, true, |game, frac, hit| {
@@ -161,7 +163,7 @@ impl Game {
                     if is_sky(ld.frontsector) && (above || ld.backsector.is_some_and(is_sky)) {
                         return Ok(false);
                     }
-                    game.spawn_puff(x, y, z, distance)?;
+                    game.spawn_puff(x, y, z)?;
                     Ok(false)
                 }
                 Hit::Thing(thing) => {
@@ -178,7 +180,7 @@ impl Game {
                     if bleeds {
                         game.spawn_blood(x, y, z, damage)?;
                     } else {
-                        game.spawn_puff(x, y, z, distance)?;
+                        game.spawn_puff(x, y, z)?;
                     }
                     if damage != 0 {
                         game.damage_mobj(thing, Some(shooter), Some(shooter), damage)?;

@@ -137,8 +137,13 @@ impl Game {
 
     /// `EV_DoDoor`: whether any door starts to move.
     pub(crate) fn do_door(&mut self, line: usize, kind: DoorKind) -> bool {
+        self.do_tagged_door(self.level.lines[line].tag, kind)
+    }
+
+    /// `EV_DoDoor` without a line: the death of some monsters opens doors.
+    pub(crate) fn do_tagged_door(&mut self, tag: i16, kind: DoorKind) -> bool {
         let mut any = false;
-        for sector in self.sectors_tagged_by(line) {
+        for sector in self.sectors_tagged(tag) {
             let ceiling = self.level.sectors[sector].ceilingheight;
             if self.level.sectors[sector].specialdata.is_some() {
                 continue;

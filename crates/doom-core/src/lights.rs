@@ -87,7 +87,10 @@ impl Glow {
 impl Game {
     /// The sectors with the tag of a line.
     pub(crate) fn sectors_tagged_by(&self, line: usize) -> Vec<usize> {
-        let tag = self.level.lines[line].tag;
+        self.sectors_tagged(self.level.lines[line].tag)
+    }
+
+    pub(crate) fn sectors_tagged(&self, tag: i16) -> Vec<usize> {
         let sectors = self.level.sectors.iter().enumerate();
         sectors.filter(|(_, s)| s.tag == tag).map(|(i, _)| i).collect()
     }

@@ -211,12 +211,11 @@ impl Game {
         let map = &self.level.blockmap;
         let mut turn = map.block(x, y).and_then(|b| *map.links.get(b)?);
         while let Some(id) = turn {
-            let next = self.thinkers.mobj(id).and_then(|m| m.bnext);
             if !f(self, id)? {
                 return Ok(false);
             }
-            // The next one may be another now, but not after one that is gone.
-            turn = self.thinkers.mobj(id).map_or(next, |m| m.bnext);
+            // The next one may be another now. One that is gone still knows it.
+            turn = self.thinkers[id].bnext;
         }
         Ok(true)
     }

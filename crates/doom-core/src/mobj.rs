@@ -29,7 +29,7 @@ const MOBJ_CYCLE_LIMIT: u32 = 1_000_000;
 
 const GRAVITY: Fixed = FRACUNIT;
 const MAXMOVE: Fixed = 30 * FRACUNIT;
-const FLOATSPEED: Fixed = 4 * FRACUNIT;
+pub(crate) const FLOATSPEED: Fixed = 4 * FRACUNIT;
 /// Slower things stand still.
 const STOPSPEED: Fixed = 0x1000;
 const FRICTION: Fixed = 0xe800;
@@ -98,32 +98,14 @@ impl Game {
             if let Some(action) = st.action {
                 self.mobj_action(id, action)?;
             }
-            // The action may have set another state, or removed the thing.
-            if self.thinkers.mobj(id).is_none_or(|m| m.tics != 0) {
+            // The action may have set another state.
+            if self.thinkers[id].tics != 0 {
                 return Ok(true);
             }
             state = st.nextstate;
         }
         let message = "P_SetMobjState: Infinite state cycle detected!";
         Err(Stop::Fatal(message.into()))
-    }
-
-    fn mobj_action(&mut self, id: ThinkerId, action: Action) -> Result<(), Stop> {
-        match action {
-            Action::Look => self.look(id),
-            Action::Pain => self.pain(id),
-            Action::PlayerScream => self.player_scream(id),
-            Action::XScream => self.xscream(id),
-            Action::Scream => self.scream(id),
-            Action::Fall => self.fall(id),
-            Action::BrainAwake => self.brain_awake(),
-            Action::BrainSpit => self.brain_spit(id),
-            Action::SpawnSound => self.spawn_sound(id),
-            Action::SpawnFly => self.spawn_fly(id),
-            Action::Explode => self.explode(id),
-            Action::BFGSpray => self.bfg_spray(id),
-            other => Stop::unported(&format!("A_{other:?}")),
-        }
     }
 
     /// `P_ExplodeMissile`
@@ -160,18 +142,19 @@ impl Game {
         Ok(())
     }
 
-    /// `P_SpawnMissile`: `source` sends a missile to `dest`.
+    /// `P_SpawnMissile`: `source` sends a missile to `dest`, or to the middle
+    /// of the map without one (`P_SubstNullMobj`).
     pub(crate) fn spawn_missile(
         &mut self,
         source: ThinkerId,
-        dest: ThinkerId,
+        dest: Option<ThinkerId>,
         kind: usize,
     ) -> Result<ThinkerId, Stop> {
         let s = &self.thinkers[source];
         let (x, y, z) = (s.x, s.y, s.z);
-        let d = &self.thinkers[dest];
-        let (to_x, to_y, to_z) = (d.x, d.y, d.z);
-        let fuzzy = d.flags & MF_SHADOW != 0;
+        let dest = dest.map(|d| &self.thinkers[d]);
+        let (to_x, to_y, to_z) = dest.map_or((0, 0, 0), |d| (d.x, d.y, d.z));
+        let fuzzy = dest.is_some_and(|d| d.flags & MF_SHADOW != 0);
         let info = &self.defs.mobjinfo[kind];
         let (seesound, speed) = (info.seesound, info.speed);
 
@@ -258,17 +241,11 @@ impl Game {
         id
     }
 
-    /// `P_SpawnPuff`: where something was hit from so far.
-    pub(crate) fn spawn_puff(
-        &mut self,
-        x: Fixed,
-        y: Fixed,
-        z: Fixed,
-        attackrange: Fixed,
-    ) -> Result<(), Stop> {
+    /// `P_SpawnPuff`: where something was hit.
+    pub(crate) fn spawn_puff(&mut self, x: Fixed, y: Fixed, z: Fixed) -> Result<(), Stop> {
         let id = self.spawn_splash((x, y, z), MT_PUFF, FRACUNIT);
         // A fist makes no sparks. The chainsaw reaches a little further.
-        if attackrange == MELEERANGE {
+        if self.attackrange == MELEERANGE {
             self.set_mobj_state(id, S_PUFF3)?;
         }
         Ok(())
@@ -381,7 +358,7 @@ impl Game {
 
     /// `P_ZMovement`
     fn z_movement(&mut self, id: ThinkerId) -> Result<(), Stop> {
-        let target = self.thinkers[id].target.and_then(|t| self.thinkers.mobj(t));
+        let target = self.thinkers[id].target.map(|t| &self.thinkers[t]);
         let target = target.map(|t| (t.x, t.y, t.z));
         let mobj = &mut self.thinkers[id];
         let player = &mut self.player;
@@ -528,9 +505,6 @@ impl Game {
     /// `P_RemoveMobj`. Things come back in deathmatch only, so they are not
     /// remembered.
     pub(crate) fn remove_mobj(&mut self, id: ThinkerId) {
-        if self.player.attacker == Some(id) {
-            self.player.attacker_at = self.thinkers.mobj(id).map(|m| (m.x, m.y));
-        }
         self.unset_thing_position(id);
         self.stop_sound(SoundOrigin::Thing(id));
         self.thinkers.remove(id);
