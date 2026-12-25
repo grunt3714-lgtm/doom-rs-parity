@@ -166,7 +166,10 @@ impl Game {
             _ => par(&CPARS, self.map),
         };
         let p = &self.player;
-        let percent = |count: i32, total: i32| (-1, count * 100 / if total == 0 { 1 } else { total });
+        let percent = |count: i32, total: i32| {
+            let total = if total == 0 { 1 } else { total };
+            (-1, count.wrapping_mul(100) / total)
+        };
         // `WI_Start`
         self.intermission = Some(Intermission {
             stage: Stage::StatCount,
@@ -307,6 +310,7 @@ mod tests {
             g.do_completed();
             g.next_map
         };
-        assert_eq!([next(15, true), next(31, true), next(32, false), next(7, false)], [31, 32, 16, 8]);
+        assert_eq!([next(15, true), next(31, true)], [31, 32]);
+        assert_eq!([next(32, false), next(7, false)], [16, 8]);
     }
 }

@@ -422,3 +422,38 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::tests::{room, PLAYER};
+
+    #[test]
+    fn a_demon_comes_closer_and_bites() {
+        let mut g = room(0, &[PLAYER, &[200, 200, 270, 3002, 7]]);
+        g.init_new(2, 1, 1).unwrap();
+        let player = g.player_mo();
+        let demon = g.thinkers.iter().last().unwrap().0;
+        g.thinkers[demon].target = Some(player);
+        g.new_chase_dir(demon).unwrap();
+        let d = &g.thinkers[demon];
+        assert_eq!(d.movedir, DI_SOUTHWEST);
+        assert_eq!((d.x, d.y), (200 * FRACUNIT - 470_000, 200 * FRACUNIT - 470_000));
+        for _ in 0..50 {
+            g.chase(demon).unwrap();
+        }
+        assert_eq!(g.thinkers[demon].state, g.defs.mobjinfo[MT_SERGEANT].meleestate);
+        assert_eq!(opposite(DI_NORTHEAST), DI_SOUTHWEST);
+    }
+
+    #[test]
+    fn a_monster_without_a_target_goes_back_to_sleep() {
+        let mut g = room(0, &[PLAYER, &[200, 200, 270, 3002, 7]]);
+        g.init_new(2, 1, 1).unwrap();
+        g.player.health = 0;
+        let demon = g.thinkers.iter().last().unwrap().0;
+        g.set_mobj_state(demon, S_SARG_RUN1).unwrap();
+        let info = &g.defs.mobjinfo[MT_SERGEANT];
+        assert_eq!(g.thinkers[demon].state, info.spawnstate);
+    }
+}

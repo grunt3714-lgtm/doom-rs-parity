@@ -598,3 +598,123 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::tests::{room, PLAYER};
+
+    /// Straight to the player, as `R_PointToAngle2` rounds it.
+    const WEST: Angle = ANG180 - 1;
+
+    /// The player at (64, 64), and a monster that is after it at (64 + `far`,
+    /// 64), in a room with walls at 0 and 256.
+    fn fight(kind: usize, far: i32) -> (Game, ThinkerId, ThinkerId) {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        let player = g.player_mo();
+        let monster = g.spawn_mobj((64 + far) * FRACUNIT, 64 * FRACUNIT, 0, kind);
+        g.thinkers[monster].target = Some(player);
+        (g, player, monster)
+    }
+
+    fn count(g: &Game, kind: usize) -> usize {
+        g.thinkers.mobjs().filter(|m| m.kind == kind).count()
+    }
+
+    #[test]
+    fn an_imp_claws_what_is_near_and_throws_at_what_is_far() {
+        let (mut g, player, imp) = fight(MT_TROOP, 50);
+        g.troop_attack(imp).unwrap();
+        assert_eq!((g.thinkers[imp].angle, count(&g, MT_TROOPSHOT)), (WEST, 0));
+        assert!(g.thinkers[player].health < 100);
+
+        let (mut g, player, imp) = fight(MT_TROOP, 150);
+        g.troop_attack(imp).unwrap();
+        assert_eq!((g.thinkers[player].health, count(&g, MT_TROOPSHOT)), (100, 1));
+        assert!(g.thinkers.mobjs().last().unwrap().momx < 0);
+    }
+
+    #[test]
+    fn a_mancubus_spreads_its_missiles() {
+        let (mut g, _, fatso) = fight(MT_FATSO, 120);
+        g.fat_attack(fatso, FATSPREAD, [0, FATSPREAD]).unwrap();
+        let shots = g.thinkers.mobjs().filter(|m| m.kind == MT_FATSHOT);
+        let angles: Vec<_> = shots.map(|m| m.angle).collect();
+        // The first goes at the target, though the monster has turned.
+        assert_eq!(angles, [WEST, WEST + FATSPREAD]);
+        assert_eq!(g.thinkers[fatso].angle, WEST + FATSPREAD);
+    }
+
+    #[test]
+    fn a_revenants_missile_turns_every_fourth_tic() {
+        let (mut g, _, skel) = fight(MT_UNDEAD, 120);
+        g.skel_missile(skel).unwrap();
+        assert_eq!(g.thinkers[skel].z, 0);
+        let missile = g.thinkers.iter().last().unwrap().0;
+        g.thinkers[missile].angle = ANG90;
+        g.gametic = 3;
+        g.tracer(missile).unwrap();
+        assert_eq!((g.thinkers[missile].angle, count(&g, MT_SMOKE)), (ANG90, 0));
+        g.gametic = 4;
+        // Its puff looks like that of a fist if the last attack was one.
+        g.attackrange = crate::attack::MELEERANGE;
+        g.tracer(missile).unwrap();
+        assert_eq!((g.thinkers[missile].angle, count(&g, MT_SMOKE)), (ANG90 + TRACEANGLE, 1));
+        let puff = g.thinkers.mobjs().find(|m| m.kind == MT_PUFF).unwrap();
+        assert_eq!(puff.state, S_PUFF3);
+    }
+
+    #[test]
+    fn an_arch_vile_raises_a_body_that_has_room() {
+        let (mut g, player, vile) = fight(MT_VILE, 150);
+        let imp = g.spawn_mobj(170 * FRACUNIT, 64 * FRACUNIT, 0, MT_TROOP);
+        g.thinkers[vile].movedir = 4;
+        g.damage_mobj(imp, None, Some(player), 61).unwrap();
+        // It has to lie still first.
+        g.vile_chase(vile).unwrap();
+        assert!(g.thinkers[imp].health <= 0);
+        let height = g.defs.mobjinfo[MT_TROOP].height;
+        assert_eq!(g.thinkers[imp].height, height >> 2);
+
+        g.thinkers[imp].tics = -1;
+        g.thinkers[vile].movedir = 4;
+        g.vile_chase(vile).unwrap();
+        let body = &g.thinkers[imp];
+        assert_eq!((body.health, body.height, body.target), (60, height, None));
+        assert_eq!(body.flags & MF_CORPSE, 0);
+        assert_eq!(g.thinkers[vile].state, S_VILE_HEAL1);
+        assert_eq!(g.thinkers[vile].target, Some(player));
+    }
+
+    #[test]
+    fn a_pain_elemental_stops_at_twenty_one_skulls() {
+        let (mut g, _, pain) = fight(MT_PAIN, 120);
+        for _ in 0..20 {
+            g.spawn_mobj(200 * FRACUNIT, 200 * FRACUNIT, 0, MT_SKULL);
+        }
+        g.pain_attack(pain).unwrap();
+        assert_eq!(count(&g, MT_SKULL), 21);
+        let skull = g.thinkers.mobjs().last().unwrap();
+        assert!(skull.flags & MF_SKULLFLY != 0 && skull.momx < 0);
+        g.pain_attack(pain).unwrap();
+        assert_eq!(count(&g, MT_SKULL), 21);
+    }
+
+    #[test]
+    fn a_skull_stops_a_monster_that_it_wakes() {
+        let (mut g, player, skull) = fight(MT_SKULL, 150);
+        let demon = g.spawn_mobj(150 * FRACUNIT, 64 * FRACUNIT, 0, MT_SERGEANT);
+        g.thinkers[skull].target = Some(demon);
+        g.skull_attack(skull).unwrap();
+        // Pain would keep it from moving.
+        g.defs.mobjinfo[MT_SERGEANT].painchance = 0;
+        g.thinkers[demon].momx = 5;
+        g.thinkers[demon].target = Some(player);
+        let x = g.thinkers[skull].x - 20 * FRACUNIT;
+        assert!(!g.try_move(skull, x, 64 * FRACUNIT).unwrap());
+        assert_eq!(g.thinkers[demon].target, Some(skull));
+        assert_eq!(g.thinkers[demon].state, g.defs.mobjinfo[MT_SERGEANT].spawnstate);
+        assert_ne!(g.thinkers[skull].flags & MF_SKULLFLY, 0);
+    }
+}

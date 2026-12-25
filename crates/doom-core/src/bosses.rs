@@ -6,6 +6,7 @@ use crate::{
     floors::FloorKind,
     game::{Game, GameMode, SK_EASY},
     info::*,
+    mobj::Mobj,
     sounds::*,
     spec::DoorKind,
     stop::Stop,
@@ -155,7 +156,8 @@ impl Game {
             let seestate = self.defs.mobjinfo[kind].seestate;
             self.set_mobj_state(monster, seestate)?;
         }
-        // Whatever is there dies.
+        // Whatever is there dies. One that saw the player has made a step.
+        let Mobj { x, y, .. } = self.thinkers[monster];
         self.teleport_move(monster, x, y)?;
         self.remove_mobj(mo);
         Ok(())
@@ -206,5 +208,50 @@ impl Game {
     pub(crate) fn brain_die(&mut self) -> Result<(), Stop> {
         self.exit_level();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{
+        tests::{room, PLAYER},
+        GameAction,
+    };
+
+    #[test]
+    fn only_the_last_boss_of_its_level_matters() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        let kinds = [MT_BRUISER, MT_CYBORG, MT_SPIDER];
+        let mut matters = |mode, episode, map| {
+            (g.mode, g.episode, g.map) = (mode, episode, map);
+            kinds.map(|kind| g.is_boss_here(kind))
+        };
+        assert_eq!(matters(GameMode::Retail, 1, 8), [true, false, false]);
+        assert_eq!(matters(GameMode::Retail, 2, 8), [false, true, false]);
+        assert_eq!(matters(GameMode::Retail, 4, 6), [false, true, false]);
+        assert_eq!(matters(GameMode::Retail, 3, 7), [false; 3]);
+        // Before the fourth episode any of them would do.
+        assert_eq!(matters(GameMode::Shareware, 1, 8), [true; 3]);
+        assert_eq!(matters(GameMode::Registered, 2, 8), [false, true, true]);
+    }
+
+    #[test]
+    fn the_last_cyberdemon_ends_the_level() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        (g.mode, g.episode, g.map) = (GameMode::Retail, 2, 8);
+        let [first, last] = [100, 200].map(|x| g.spawn_mobj(x * FRACUNIT, 0, 0, MT_CYBORG));
+        g.thinkers[first].health = 0;
+        g.boss_death(first).unwrap();
+        assert_eq!(g.action, GameAction::Nothing);
+        g.thinkers[last].health = 0;
+        g.player.health = 0;
+        g.boss_death(last).unwrap();
+        assert_eq!(g.action, GameAction::Nothing);
+        g.player.health = 1;
+        g.boss_death(last).unwrap();
+        assert_eq!(g.action, GameAction::Completed);
     }
 }
