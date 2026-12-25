@@ -186,12 +186,19 @@ impl Game {
         // Music that goes on stays silent if it was. This never happens.
         self.sound.paused = false;
 
-        let map = self.map as usize;
-        self.change_music(match (self.mode, self.episode) {
-            (GameMode::Commercial, _) => MUS_RUNNIN + map - 1,
-            (_, episode @ ..=3) => MUS_E1M1 + (episode as usize - 1) * 9 + map - 1,
-            _ => EPISODE_4_MUSIC[map - 1],
-        }, true);
+        self.change_music(self.level_music(), true);
+    }
+
+    /// The music of the level. An odd `-episode` or `-warp` gives an episode
+    /// below 1, and with it a number that no music has. Those below 0 become
+    /// `MUS_NONE`, which is as fatal.
+    fn level_music(&self) -> usize {
+        let number = match (self.mode, self.episode) {
+            (GameMode::Commercial, _) => (MUS_RUNNIN as i32 - 1).wrapping_add(self.map),
+            (_, episode @ ..=3) => MUS_E1M1 as i32 + (episode - 1) * 9 + self.map - 1,
+            _ => EPISODE_4_MUSIC[self.map as usize - 1] as i32,
+        };
+        usize::try_from(number).unwrap_or(MUS_NONE)
     }
 
     /// `S_ChangeMusic`. The same music goes on.
@@ -403,6 +410,32 @@ mod tests {
         // On the eighth level there is always something left.
         assert_eq!(heard(8, 64 + 700), Some((15 + 24, 224)));
         assert_eq!(heard(8, 64 + 9000), Some((15, 224)));
+    }
+
+    #[test]
+    fn a_level_without_a_music_number_is_fatal() {
+        let music = |mode, episode, map| {
+            let mut g = level(map, 0);
+            (g.mode, g.episode) = (mode, episode);
+            g.level_music()
+        };
+        use GameMode::{Commercial, Retail};
+        assert_eq!(music(Retail, 1, 1), MUS_E1M1);
+        assert_eq!(music(Retail, 3, 9), MUS_E3M9);
+        assert_eq!(music(Retail, 4, 1), MUS_E3M4);
+        assert_eq!(music(Retail, 75, 9), MUS_E1M9);
+        assert_eq!(music(Commercial, 1, 1), MUS_RUNNIN);
+        assert_eq!(music(Commercial, 1, 35), NUMMUSIC - 1);
+        assert_eq!(music(Commercial, 1, 36), NUMMUSIC);
+        assert_eq!(music(Commercial, 1, i32::MAX), MUS_NONE);
+        // `-warp -fast` and the like: the character '-' is episode -3.
+        assert_eq!(music(Retail, -3, 1), MUS_NONE);
+        assert_eq!(music(Retail, -1, 9), MUS_NONE);
+
+        let mut g = level(1, 0);
+        (g.mode, g.episode) = (Retail, -3);
+        g.start_level_sound();
+        assert_eq!(g.sound.check(), Err(Stop::Fatal("Bad music number 0".into())));
     }
 
     #[test]
