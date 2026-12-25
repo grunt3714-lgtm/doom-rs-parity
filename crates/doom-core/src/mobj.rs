@@ -225,7 +225,6 @@ impl Game {
 
     /// Aims straight ahead, then a little to the left and to the right. The
     /// last direction, and what is there.
-    #[allow(clippy::type_complexity)]
     pub(crate) fn aim_near(
         &mut self,
         mo: ThinkerId,
@@ -244,7 +243,12 @@ impl Game {
     }
 
     /// The start of `P_SpawnPuff` and `P_SpawnBlood`.
-    fn spawn_splash(&mut self, x: Fixed, y: Fixed, z: Fixed, kind: usize, momz: Fixed) -> ThinkerId {
+    fn spawn_splash(
+        &mut self,
+        (x, y, z): (Fixed, Fixed, Fixed),
+        kind: usize,
+        momz: Fixed,
+    ) -> ThinkerId {
         let z = z.wrapping_add(self.random.p_sub_random() << 10);
         let id = self.spawn_mobj(x, y, z, kind);
         let sooner = self.random.p_random() & 3;
@@ -262,7 +266,7 @@ impl Game {
         z: Fixed,
         attackrange: Fixed,
     ) -> Result<(), Stop> {
-        let id = self.spawn_splash(x, y, z, MT_PUFF, FRACUNIT);
+        let id = self.spawn_splash((x, y, z), MT_PUFF, FRACUNIT);
         // A fist makes no sparks. The chainsaw reaches a little further.
         if attackrange == MELEERANGE {
             self.set_mobj_state(id, S_PUFF3)?;
@@ -278,7 +282,7 @@ impl Game {
         z: Fixed,
         damage: i32,
     ) -> Result<(), Stop> {
-        let id = self.spawn_splash(x, y, z, MT_BLOOD, 2 * FRACUNIT);
+        let id = self.spawn_splash((x, y, z), MT_BLOOD, 2 * FRACUNIT);
         match damage {
             13.. => {}
             9..=12 => _ = self.set_mobj_state(id, S_BLOOD2)?,
