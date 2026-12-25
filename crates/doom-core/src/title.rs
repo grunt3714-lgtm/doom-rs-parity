@@ -58,10 +58,12 @@ impl Game {
     pub(crate) fn start(&mut self, args: &[&str]) -> Result<(), Stop> {
         let commercial = self.mode == GameMode::Commercial;
         // Every argument is ported, or the run stops. Other words do nothing,
-        // and neither do numbers like -1: no argument has such a name.
+        // and neither do -1, -2 and -3, which are sizes of the window.
         let is_ported = |arg: &str| ARGUMENTS.iter().any(|a| a.eq_ignore_ascii_case(arg));
-        let is_argument =
-            |arg: &str| arg.starts_with('-') && !arg[1..].starts_with(|c: char| c.is_ascii_digit());
+        let is_argument = |arg: &str| {
+            let name = arg.strip_prefix('-');
+            name.is_some_and(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
+        };
         if let Some(arg) = args.iter().find(|a| is_argument(a) && !is_ported(a)) {
             return Stop::unported(&format!("the argument {arg}"));
         }
@@ -200,7 +202,7 @@ mod tests {
         assert_eq!((g.skill, g.episode, g.map), (b'-' as i32 - b'1' as i32, 1, 1));
         assert!(!g.nomonsters && !g.fast);
         // A value can look like an argument, and an argument can be a value.
-        g.start(&["-warp", "1", "-1"]).unwrap();
+        g.start(&["-warp", "1", "-1", "-+3"]).unwrap();
         // `G_InitNew` makes 1 of a map below 1.
         assert_eq!((g.episode, g.map), (1, 1));
     }

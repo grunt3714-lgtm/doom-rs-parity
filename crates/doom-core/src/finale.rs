@@ -1,5 +1,5 @@
-//! The story after some levels (`F_TextWrite` in `f_finale.c`). The pictures
-//! after it are not ported yet, but the cast of monsters is, in `cast`.
+//! The story after some levels, and the pictures after it (`f_finale.c`). The
+//! cast of monsters is in `cast`.
 
 use crate::{
     cast,
@@ -7,9 +7,11 @@ use crate::{
     intermission::{FinaleStage, TEXTSPEED},
     messages::Font,
     render::Renderer,
+    sound::SoundOrigin,
+    sounds::SFX_PISTOL,
     stop::Stop,
     strings::*,
-    video::{self, WIDTH},
+    video::{self, Patch, HEIGHT, WIDTH},
 };
 
 /// `textscreens`: the pattern behind a story, and its text. The original keeps
@@ -31,31 +33,25 @@ pub(crate) fn story(game: &Game) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// What `draw` cannot draw yet, if that is what comes now.
-pub(crate) fn unported(game: &Game) -> Option<&'static str> {
-    match game.finale_stage {
-        FinaleStage::Text if story(game).is_some() => None,
-        FinaleStage::Text => Some("a story after this level"),
-        FinaleStage::ArtScreen => Some("F_ArtScreenDrawer"),
-        FinaleStage::Cast => None,
-    }
-}
-
 /// `F_Drawer`
 pub(crate) fn draw(
-    game: &Game,
+    game: &mut Game,
     font: &Font,
     renderer: &Renderer,
     screen: &mut [u8],
 ) -> Result<(), Stop> {
-    if game.finale_stage == FinaleStage::Cast {
-        return Ok(cast::draw(game, font, renderer, screen)?);
+    match game.finale_stage {
+        FinaleStage::Text => write_text(game, font, screen),
+        FinaleStage::ArtScreen => Ok(draw_art(game, screen)?),
+        FinaleStage::Cast => Ok(cast::draw(game, font, renderer, screen)?),
     }
-    if let Some(what) = unported(game) {
-        return Stop::unported(what);
-    }
+}
+
+/// `F_TextWrite`
+fn write_text(game: &Game, font: &Font, screen: &mut [u8]) -> Result<(), Stop> {
     let Some((flat, text)) = story(game) else {
-        return Ok(());
+        // No level without a story leads here.
+        return Stop::unported("a story after this level");
     };
     let strings = &game.defs.strings;
     let flat = game.wad.lump_by_name(strings.get(flat))?;
@@ -82,4 +78,66 @@ pub(crate) fn draw(
         x += patch.width();
     }
     Ok(())
+}
+
+/// `F_ArtScreenDrawer`
+fn draw_art(game: &mut Game, screen: &mut [u8]) -> Result<(), String> {
+    let name = match game.episode {
+        1 if game.mode == GameMode::Retail => "CREDIT",
+        1 => "HELP2",
+        2 => "VICTORY2",
+        3 => return scroll_bunny(game, screen),
+        4 => "ENDPIC",
+        _ => return Ok(()),
+    };
+    draw_centered(game, screen, name, (WIDTH as i32, HEIGHT as i32))
+}
+
+/// Draws a picture as if it had this size and were in the middle.
+fn draw_centered(
+    game: &Game,
+    screen: &mut [u8],
+    name: &str,
+    (width, height): (i32, i32),
+) -> Result<(), String> {
+    let patch = Patch::new(game.wad.lump_by_name(game.defs.strings.get(name))?);
+    let (x, y) = ((WIDTH as i32 - width) / 2, (HEIGHT as i32 - height) / 2);
+    video::draw_patch(screen, x, y, patch)
+}
+
+/// `F_BunnyScroll`: one picture moves out to the right and another one comes
+/// in from the left. Then shots write "The End".
+fn scroll_bunny(game: &mut Game, screen: &mut [u8]) -> Result<(), String> {
+    let count = game.finalecount;
+    let scrolled = (WIDTH as i32 - (count - 230) / 2).clamp(0, WIDTH as i32) as usize;
+    let picture = |name| game.wad.lump_by_name(game.defs.strings.get(name)).map(Patch::new);
+    let (last, first) = (picture("PFUB1")?, picture("PFUB2")?);
+    for x in 0..WIDTH {
+        let (patch, col) = match x + scrolled {
+            col @ ..WIDTH => (first, col),
+            col => (last, col - WIDTH),
+        };
+        // `F_DrawPatchCol`
+        for post in patch.column(col).posts() {
+            for i in 0..post.length {
+                if let Some(pixel) = screen.get_mut((post.top + i) as usize * WIDTH + x) {
+                    *pixel = post.pixels.at(i as isize);
+                }
+            }
+        }
+    }
+
+    let stage = match count {
+        ..1130 => return Ok(()),
+        ..1180 => {
+            game.finale_end = 0;
+            0
+        }
+        _ => ((count - 1180) / 5).min(6),
+    };
+    if stage > game.finale_end {
+        game.start_sound(SoundOrigin::Nowhere, SFX_PISTOL);
+        game.finale_end = stage;
+    }
+    draw_centered(game, screen, &format!("END{stage}"), (13 * 8, 8 * 8))
 }

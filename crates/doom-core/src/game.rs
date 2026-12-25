@@ -379,6 +379,8 @@ pub struct Game {
     pub finale_stage: FinaleStage,
     pub finalecount: i32,
     pub cast: Cast,
+    /// `laststage` of `F_BunnyScroll`: how much of "The End" is there.
+    pub finale_end: i32,
 
     pub status: Status,
     pub messages: Messages,
@@ -480,6 +482,7 @@ impl Game {
             finale_stage: FinaleStage::Text,
             finalecount: 0,
             cast: Cast::default(),
+            finale_end: 0,
             status: Status::default(),
             messages: Messages::default(),
             force_wipe: false,
