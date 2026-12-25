@@ -1,0 +1,614 @@
+version: 1
+name: doom-rs-parity
+title: DOOM in Rust, frame for frame and sample for sample
+summary: "Port DOOM to safe Rust so that every frame and every audio sample equals the original's. The original is Chocolate Doom 3.1.0, run headless on random play, menus, endings and music, on freely distributable game data. Each task has a check that compares the two programs on fresh random cases."
+tags: [rust, porting, doom, game, audio, emulation]
+license: GPL-2.0-or-later
+legal_notes: "Code derives from Chocolate Doom (GPL-2.0-or-later). wads/doom1.wad is id Software's DOOM shareware data: freely distributable, unmodified, not free software. wads/freedoom*.wad are Freedoom 0.13.0 (BSD-style). Never add data from the commercial games."
+
+acceptance:
+  finished_when: "A DOOM written in Rust that you can play, and that produces exactly the same picture on every frame and exactly the same sound, sample for sample, effects and music, as Chocolate Doom 3.1.0 when both get the same input."
+  matches_an_original: true
+  expectations:
+    - {id: frames, what: "Every frame has the same 320x200 pixels and colours as the original's: play, menus, automap, level ends and endings.", checks: [video_play, video_keys, video_menu, video_flow, video_finale]}
+    - {id: sound, what: "Every audio sample, effects and FM music mixed, is the same as the original's.", checks: [audio_play, audio_keys, mix]}
+    - {id: together, what: "Picture and sound match together on DOOM shareware, Freedoom Phase 1 and Freedoom Phase 2.", checks: [full_doom1, full_freedoom1, full_freedoom2]}
+    - {id: gameplay, what: "The state of the game (monsters, doors, health, random numbers) is the same after every tic.", checks: [sim_play, sim_triggers, sim_monsters, sim_menu]}
+    - {id: real_port, what: "It is a real port: the game core is safe Rust with no unsafe code, no external crates, and no C code or calls to the original.", checks: [unit]}
+    - {id: fast, what: "The playable program runs at least twice as fast as real time without a display.", checks: [playable]}
+    - {id: feel, what: "In a real window with a real sound card the game opens, reacts to keyboard and mouse, and sounds right.", unverified: "The checks run offline in a container with no display or sound card. A person has to play it."}
+    - {id: commercial, what: "The registered DOOM, Ultimate DOOM, DOOM II and Final DOOM data files work too.", unverified: "Those files may not be redistributed, so no check can use them. Freedoom exercises most of the same code."}
+  out_of_scope:
+    - "Multiplayer: network play, deathmatch and cooperative games"
+    - "Mods: add-on WAD files and DEHACKED patches other than the one inside Freedoom"
+    - "Heretic, Hexen, Strife, Chex Quest and HACX, which Chocolate Doom also runs"
+    - "Music through MIDI devices, sound cards other than the emulated FM chip, digital music packs, PC speaker sound"
+    - "Joysticks, the setup program, recording demos, screenshots and the text screen shown on exit"
+    - "Improvements over the original: higher resolution, higher frame rate, bug fixes"
+
+parity:
+  reference: ["ref/**"]
+  cover_template: cover
+  items:
+    - {id: math, what: "fixed-point arithmetic, trigonometry tables, distances, angles and random numbers", kind: behaviour, checks: [math]}
+    - {id: wad, what: "reading the game data files", kind: behaviour, checks: [wad]}
+    - {id: tables, what: "tables of monsters, weapons, animations and sounds, with Freedoom's built-in patch", kind: behaviour, checks: [tables]}
+    - {id: mus, what: "conversion of DOOM's music format to MIDI", kind: behaviour, checks: [mus]}
+    - {id: opl, what: "the emulated FM synthesizer chip, sample by sample", kind: behaviour, checks: [opl]}
+    - {id: gfx, what: "pictures, wall textures and sprite tables", kind: behaviour, checks: [gfx]}
+    - {id: map, what: "loading levels and placing things in them", kind: behaviour, checks: [map]}
+    - {id: walls, what: "still views of walls, floors, ceilings and sky from random places", kind: behaviour, checks: [walls]}
+    - {id: view, what: "still views with monsters and objects", kind: behaviour, checks: [view]}
+    - {id: sfx, what: "sound effects: conversion, volume, stereo position, mixing", kind: behaviour, checks: [sfx]}
+    - {id: music, what: "music played through the emulated FM chip", kind: behaviour, checks: [music]}
+    - {id: mix, what: "sound effects and music together", kind: behaviour, checks: [mix]}
+    - {id: sim_idle, what: "the world with a player who stands still: lights, animations, timers", kind: behaviour, checks: [sim_idle]}
+    - {id: sim_walk, what: "moving, collisions, stairs, doors, lifts and pick-ups", kind: behaviour, checks: [sim_walk]}
+    - {id: sim_shoot, what: "weapons, projectiles, explosions and damage", kind: behaviour, checks: [sim_shoot]}
+    - {id: sim_triggers, what: "every kind of door, lift, crusher, stair, switch, teleporter and light trigger", kind: behaviour, checks: [sim_triggers]}
+    - {id: sim_monsters, what: "every kind of monster: senses, movement, attacks and deaths", kind: behaviour, checks: [sim_monsters]}
+    - {id: sim_play, what: "whole levels played by a random player, state compared on every tic", kind: behaviour, checks: [sim_play]}
+    - {id: sim_menu, what: "saving, loading and starting games from the menus", kind: behaviour, checks: [sim_menu]}
+    - {id: video_play, what: "every frame of random play: 3D view, weapon, status bar, messages, screen melt", kind: behaviour, checks: [video_play]}
+    - {id: video_keys, what: "automap, cheats, weapon keys, pause, screen size, brightness", kind: behaviour, checks: [video_keys]}
+    - {id: video_menu, what: "every menu page, slider and prompt", kind: behaviour, checks: [video_menu]}
+    - {id: video_flow, what: "level ends, statistics screens and the next level", kind: behaviour, checks: [video_flow]}
+    - {id: video_finale, what: "story texts, end pictures and the cast of monsters", kind: behaviour, checks: [video_finale]}
+    - {id: audio_play, what: "every audio sample of random play", kind: behaviour, checks: [audio_play]}
+    - {id: audio_keys, what: "sound of menus, pausing, music changes and cheats", kind: behaviour, checks: [audio_keys]}
+    - {id: full_doom1, what: "everything together, every frame and sample, on DOOM shareware", kind: behaviour, checks: [full_doom1]}
+    - {id: full_freedoom1, what: "everything together, every frame and sample, on Freedoom Phase 1", kind: behaviour, checks: [full_freedoom1]}
+    - {id: full_freedoom2, what: "everything together, every frame and sample, on Freedoom Phase 2 (DOOM II rules)", kind: behaviour, checks: [full_freedoom2]}
+    - {id: multiplayer, what: "network play, deathmatch and cooperative games", excluded: "Out of scope: the owner asked for the single-player game."}
+    - {id: mods, what: "add-on WAD files and DEHACKED patches given on the command line", excluded: "Out of scope: only the game data in wads/ is covered."}
+    - {id: other_sound, what: "MIDI devices, music packs, PC speaker, SDL's own resampler", excluded: "The original's sound is defined as the sound effects plus the emulated FM chip."}
+    - {id: save_bytes, what: "the bytes of savegame files", excluded: "The original writes raw memory addresses into them, which differ on every run. Saving and loading is compared by what happens afterwards."}
+    - {id: devices, what: "joysticks, demo recording, screenshots, exit text screen, disk icon", excluded: "Not part of the game's picture and sound, or dependent on the machine."}
+
+environment:
+  image: "docker.io/library/rust@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc"
+  description: "The official rust:1.100.1-slim-bookworm image: Rust 1.100.1, gcc 12, sh. Everything else is in the repo."
+
+verification:
+  independent_reruns: 2
+
+governance:
+  mode: open
+  approvals_required: 1
+  approvers: anyone
+  manifest_change_approvals: 2
+
+checks:
+  - id: unit
+    kind: test-suite
+    required: true
+    description: "Builds offline, own tests pass, core is safe Rust, no external crates, no C."
+    output: tap
+    timeout_s: 900
+    command: "sh scripts/unit.sh"
+  - id: playable
+    kind: test-suite
+    required: false
+    description: "The playable program drives the same core, fast enough."
+    output: tap
+    timeout_s: 900
+    command: "sh scripts/play.sh"
+  - id: math
+    kind: differential
+    required: false
+    description: "Fixed-point arithmetic, trigonometry tables, distances, angles and random numbers"
+    cases: 10
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh math 10"
+    reference_command: "sh scripts/ref.sh math"
+    command: "sh scripts/port.sh math"
+  - id: wad
+    kind: differential
+    required: false
+    description: "Reading the game data files"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh wad 9"
+    reference_command: "sh scripts/ref.sh wad"
+    command: "sh scripts/port.sh wad"
+  - id: tables
+    kind: differential
+    required: false
+    description: "Tables of monsters, weapons, animations and sounds, with Freedoom's built-in patch"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh tables 9"
+    reference_command: "sh scripts/ref.sh tables"
+    command: "sh scripts/port.sh tables"
+  - id: mus
+    kind: differential
+    required: false
+    description: "Conversion of DOOM's music format to MIDI"
+    cases: 10
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh mus 10"
+    reference_command: "sh scripts/ref.sh mus"
+    command: "sh scripts/port.sh mus"
+  - id: opl
+    kind: differential
+    required: false
+    description: "The emulated FM synthesizer chip, sample by sample"
+    cases: 10
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh opl 10"
+    reference_command: "sh scripts/ref.sh opl"
+    command: "sh scripts/port.sh opl"
+  - id: gfx
+    kind: differential
+    required: false
+    description: "Pictures, wall textures and sprite tables"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh gfx 9"
+    reference_command: "sh scripts/ref.sh gfx"
+    command: "sh scripts/port.sh gfx"
+  - id: map
+    kind: differential
+    required: false
+    description: "Loading levels and placing things in them"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh map 9"
+    reference_command: "sh scripts/ref.sh map"
+    command: "sh scripts/port.sh map"
+  - id: walls
+    kind: differential
+    required: false
+    description: "Still views of walls, floors, ceilings and sky from random places"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh walls 9"
+    reference_command: "sh scripts/ref.sh view"
+    command: "sh scripts/port.sh view"
+  - id: view
+    kind: differential
+    required: false
+    description: "Still views with monsters and objects"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh view 9"
+    reference_command: "sh scripts/ref.sh view"
+    command: "sh scripts/port.sh view"
+  - id: sfx
+    kind: differential
+    required: false
+    description: "Sound effects: conversion, volume, stereo position, mixing"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh sfx 9"
+    reference_command: "sh scripts/ref.sh snd"
+    command: "sh scripts/port.sh snd"
+  - id: music
+    kind: differential
+    required: false
+    description: "Music played through the emulated FM chip"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh music 9"
+    reference_command: "sh scripts/ref.sh snd"
+    command: "sh scripts/port.sh snd"
+  - id: mix
+    kind: differential
+    required: false
+    description: "Sound effects and music together"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh mix 9"
+    reference_command: "sh scripts/ref.sh snd"
+    command: "sh scripts/port.sh snd"
+  - id: sim_idle
+    kind: differential
+    required: false
+    description: "The world with a player who stands still: lights, animations, timers"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh idle 9"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: sim_walk
+    kind: differential
+    required: false
+    description: "Moving, collisions, stairs, doors, lifts and pick-ups"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh walk 12"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: sim_shoot
+    kind: differential
+    required: false
+    description: "Weapons, projectiles, explosions and damage"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh shoot 12"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: sim_triggers
+    kind: differential
+    required: false
+    description: "Every kind of door, lift, crusher, stair, switch, teleporter and light trigger"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh triggers 12"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: sim_monsters
+    kind: differential
+    required: false
+    description: "Every kind of monster: senses, movement, attacks and deaths"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh monsters 12"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: sim_play
+    kind: differential
+    required: false
+    description: "Whole levels played by a random player, state compared on every tic"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh play 12"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: sim_menu
+    kind: differential
+    required: false
+    description: "Saving, loading and starting games from the menus"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh menu 9"
+    reference_command: "sh scripts/ref.sh sim"
+    command: "sh scripts/port.sh sim"
+  - id: video_play
+    kind: differential
+    required: false
+    description: "Every frame of random play: 3D view, weapon, status bar, messages, screen melt"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh play 12"
+    reference_command: "sh scripts/ref.sh video"
+    command: "sh scripts/port.sh video"
+  - id: video_keys
+    kind: differential
+    required: false
+    description: "Automap, cheats, weapon keys, pause, screen size, brightness"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh keys 12"
+    reference_command: "sh scripts/ref.sh video"
+    command: "sh scripts/port.sh video"
+  - id: video_menu
+    kind: differential
+    required: false
+    description: "Every menu page, slider and prompt"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh menu 9"
+    reference_command: "sh scripts/ref.sh video"
+    command: "sh scripts/port.sh video"
+  - id: video_flow
+    kind: differential
+    required: false
+    description: "Level ends, statistics screens and the next level"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh flow 9"
+    reference_command: "sh scripts/ref.sh video"
+    command: "sh scripts/port.sh video"
+  - id: video_finale
+    kind: differential
+    required: false
+    description: "Story texts, end pictures and the cast of monsters"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh finale 9"
+    reference_command: "sh scripts/ref.sh video"
+    command: "sh scripts/port.sh video"
+  - id: audio_play
+    kind: differential
+    required: false
+    description: "Every audio sample of random play"
+    cases: 12
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh play 12"
+    reference_command: "sh scripts/ref.sh audio"
+    command: "sh scripts/port.sh audio"
+  - id: audio_keys
+    kind: differential
+    required: false
+    description: "Sound of menus, pausing, music changes and cheats"
+    cases: 9
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh keys 9"
+    reference_command: "sh scripts/ref.sh audio"
+    command: "sh scripts/port.sh audio"
+  - id: full_doom1
+    kind: differential
+    required: false
+    description: "Everything together, every frame and sample, on DOOM shareware"
+    cases: 16
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh all:doom1 16"
+    reference_command: "sh scripts/ref.sh full"
+    command: "sh scripts/port.sh full"
+  - id: full_freedoom1
+    kind: differential
+    required: false
+    description: "Everything together, every frame and sample, on Freedoom Phase 1"
+    cases: 16
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh all:freedoom1 16"
+    reference_command: "sh scripts/ref.sh full"
+    command: "sh scripts/port.sh full"
+  - id: full_freedoom2
+    kind: differential
+    required: false
+    description: "Everything together, every frame and sample, on Freedoom Phase 2 (DOOM II rules)"
+    cases: 16
+    determinism: {single_thread: true}
+    timeout_s: 1200
+    generator_command: "sh scripts/gen.sh all:freedoom2 16"
+    reference_command: "sh scripts/ref.sh full"
+    command: "sh scripts/port.sh full"
+
+protected_paths: ["ref/**", "scripts/**", "wads/**", "docs/FORMAT.md", "LICENSE.md"]
+
+tasks:
+  source: [manifest, split]
+  lease_minutes: 120
+  heartbeat_minutes: 5
+  splitting: true
+  list:
+    - id: at-parity
+      title: "The port matches the original everywhere"
+      goal: true
+      statement: "Picture and sound match on all three data files, on everything the random cases reach. Run `sh scripts/check.sh all full SEED 40` with many seeds and fix what differs."
+      checks: [full_doom1, full_freedoom1, full_freedoom2]
+    - id: math
+      title: "Port fixed-point math, tables and random numbers"
+      kind: port
+      level: 1
+      points: 10
+      statement: "Port ref/chocolate-doom/src/m_fixed.c, src/tables.c, src/doom/m_random.c, P_AproxDistance (p_maputl.c) and R_PointToAngle / R_PointToAngle2 (r_main.c), and implement mode `math`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh math math`. Too big for one sitting: propose a split."
+      checks: [math]
+    - id: wad
+      title: "Port the game data reader"
+      kind: port
+      level: 1
+      points: 10
+      statement: "Port ref/chocolate-doom/src/w_wad.c lookups (the last lump of a name wins, names ignore case) and implement mode `wad`. Return borrowed data; the original's zone memory needs no port, but see docs/FORMAT.md on reads past the end. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh wad wad`. Too big for one sitting: propose a split."
+      checks: [wad]
+    - id: mus
+      title: "Port the MUS to MIDI converter"
+      kind: port
+      level: 1
+      points: 10
+      statement: "Port ref/chocolate-doom/src/mus2mid.c and implement mode `mus`, including its failure cases. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh mus mus`. Too big for one sitting: propose a split."
+      checks: [mus]
+    - id: opl
+      title: "Port the OPL3 emulator"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port ref/chocolate-doom/opl/opl3.c (Nuked OPL3) with its resampler and buffered register writes, and implement mode `opl`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh opl opl`. Too big for one sitting: propose a split."
+      checks: [opl]
+    - id: tables
+      title: "Port the monster, weapon and sound tables"
+      kind: port
+      level: 2
+      points: 40
+      statement: "Port ref/chocolate-doom/src/doom/info.c, d_items.c, sounds.c and the string table, and the DEHACKED reader (src/deh_*.c, src/doom/deh_*.c) as far as the DEHACKED lump inside the Freedoom files needs it. Implement mode `tables`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh tables tables`. Too big for one sitting: propose a split."
+      checks: [tables]
+      blocked_by: [wad]
+    - id: gfx
+      title: "Port patches, textures and sprites"
+      kind: port
+      level: 2
+      points: 40
+      statement: "Port ref/chocolate-doom/src/v_video.c (V_DrawPatch and variants used by DOOM) and ref/chocolate-doom/src/doom/r_data.c plus R_InitSprites from r_things.c. Implement mode `gfx`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh gfx gfx`. Too big for one sitting: propose a split."
+      checks: [gfx]
+      blocked_by: [wad]
+    - id: map
+      title: "Port the level loader"
+      kind: port
+      level: 2
+      points: 40
+      statement: "Port ref/chocolate-doom/src/doom/p_setup.c, P_SpawnMapThing / P_SpawnMobj (p_mobj.c), thing links (p_maputl.c) and G_InitNew as far as mode `map` needs. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh map map`. Too big for one sitting: propose a split."
+      checks: [map]
+      blocked_by: [math, tables, gfx]
+    - id: walls
+      title: "Render walls, floors and sky"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Port ref/chocolate-doom/src/doom/r_main.c, r_bsp.c, r_segs.c, r_plane.c, r_sky.c and r_draw.c. Mode `view` with THINGS 0. The original's limits (visplanes, drawsegs, solidsegs) are part of its behaviour. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh walls view`. Too big for one sitting: propose a split."
+      checks: [walls]
+      blocked_by: [map]
+    - id: view
+      title: "Render monsters and objects"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port ref/chocolate-doom/src/doom/r_things.c: sprite projection, sorting, clipping, masked walls, the fuzz effect. Mode `view` with THINGS 1. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh view view`. Too big for one sitting: propose a split."
+      checks: [view]
+      blocked_by: [walls]
+    - id: sfx
+      title: "Port sound effect conversion and mixing"
+      kind: port
+      level: 2
+      points: 40
+      statement: "Port ref/chocolate-doom/src/i_sdlsound.c (the converter in the `else` branch of ExpandSoundData_SDL) and the mixer defined in ref/headless/fake_sdl.c. Implement the sound effect directives of mode `snd`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh sfx snd`. Too big for one sitting: propose a split."
+      checks: [sfx]
+      blocked_by: [tables]
+    - id: music
+      title: "Port the FM music player"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Port ref/chocolate-doom/src/i_oplmusic.c, src/midifile.c, opl/opl.c, opl/opl_queue.c and opl/opl_sdl.c. Implement the music directives of mode `snd`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh music snd`. Too big for one sitting: propose a split."
+      checks: [music]
+      blocked_by: [mus, opl, tables]
+    - id: mix
+      title: "Mix effects and music"
+      kind: port
+      level: 1
+      points: 10
+      statement: "Make effects and music work together in mode `snd`, with the original's clamping. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh mix snd`. Too big for one sitting: propose a split."
+      checks: [mix]
+      blocked_by: [sfx, music]
+    - id: sim-idle
+      title: "Run the world with a player standing still"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port the tic loop: ref/chocolate-doom/src/doom/p_tick.c, p_mobj.c, p_lights.c, p_spec.c (animations, scrolling, sector specials), p_pspr.c raising the weapon, p_user.c, and demo playback from g_game.c. Implement mode `sim` and its state dump. State must not depend on drawing or sound. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh idle sim`. Too big for one sitting: propose a split."
+      checks: [sim_idle]
+      blocked_by: [map]
+    - id: sim-walk
+      title: "Movement, collisions, doors and lifts"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Port ref/chocolate-doom/src/doom/p_map.c, p_maputl.c, p_doors.c, p_plats.c, p_floor.c, p_ceilng.c, p_switch.c, p_telept.c and pick-ups from p_inter.c, as far as a walking player reaches them. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh walk sim`. Too big for one sitting: propose a split."
+      checks: [sim_walk]
+      blocked_by: [sim-idle]
+    - id: sim-shoot
+      title: "Weapons, projectiles and damage"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port ref/chocolate-doom/src/doom/p_pspr.c, line attacks and radius attacks in p_map.c, projectiles in p_mobj.c and damage in p_inter.c. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh shoot sim`. Too big for one sitting: propose a split."
+      checks: [sim_shoot]
+      blocked_by: [sim-walk]
+    - id: sim-triggers
+      title: "Every line and sector special"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Complete ref/chocolate-doom/src/doom/p_spec.c, p_switch.c, p_floor.c, p_ceilng.c, p_plats.c, p_doors.c, p_lights.c and p_telept.c: all specials, the donut and its overrun emulation included. The `act` directive sets them off. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh triggers sim`. Too big for one sitting: propose a split."
+      checks: [sim_triggers]
+      blocked_by: [sim-walk]
+    - id: sim-monsters
+      title: "Monsters"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Port ref/chocolate-doom/src/doom/p_enemy.c and p_sight.c: all action functions, sound propagation, infighting, bosses, the DOOM II monsters. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh monsters sim`. Too big for one sitting: propose a split."
+      checks: [sim_monsters]
+      blocked_by: [sim-shoot]
+    - id: sim-play
+      title: "Whole levels in step with the original"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Random play on every level, state compared on every tic. Find and fix what is left. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh play sim`. Too big for one sitting: propose a split."
+      checks: [sim_play]
+      blocked_by: [sim-monsters, sim-triggers]
+    - id: video-play
+      title: "Every frame of play"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Port D_Display and D_RunFrame (ref/chocolate-doom/src/doom/d_main.c), the status bar (st_stuff.c, st_lib.c), messages (hu_stuff.c, hu_lib.c), the view border, palette flashes and the screen melt (f_wipe.c). Implement mode `video`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh play video`. Too big for one sitting: propose a split."
+      checks: [video_play]
+      blocked_by: [view, sim-play]
+    - id: menus
+      title: "The menus, saving and loading"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Port ref/chocolate-doom/src/doom/m_menu.c and p_saveg.c with the savegame parts of g_game.c. Saves must restore exactly; the file's bytes are not compared, since the original writes raw pointers. Its size limit is behaviour. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh menu video` `sh scripts/check.sh menu sim`. Too big for one sitting: propose a split."
+      checks: [video_menu, sim_menu]
+      blocked_by: [video-play]
+    - id: keys
+      title: "Automap, cheats and controls"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port ref/chocolate-doom/src/doom/am_map.c, src/m_cheat.c, the cheats in st_stuff.c and G_BuildTiccmd / G_Responder with the keyboard and mouse defaults. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh keys video`. Too big for one sitting: propose a split."
+      checks: [video_keys]
+      blocked_by: [menus]
+    - id: flow
+      title: "Level ends and statistics screens"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port ref/chocolate-doom/src/doom/wi_stuff.c and the level transitions in g_game.c. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh flow video`. Too big for one sitting: propose a split."
+      checks: [video_flow]
+      blocked_by: [video-play]
+    - id: finale
+      title: "Story texts, end pictures and the cast"
+      kind: port
+      level: 2
+      points: 40
+      statement: "Port ref/chocolate-doom/src/doom/f_finale.c. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh finale video`. Too big for one sitting: propose a split."
+      checks: [video_finale]
+      blocked_by: [flow]
+    - id: audio-play
+      title: "Every audio sample of play"
+      kind: port
+      level: 3
+      points: 90
+      statement: "Port ref/chocolate-doom/src/doom/s_sound.c and the order in which the frame loop updates sound. Implement mode `audio`. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh play audio`. Too big for one sitting: propose a split."
+      checks: [audio_play]
+      blocked_by: [mix, sim-play]
+    - id: audio-keys
+      title: "Sound of menus, pausing and music changes"
+      kind: port
+      level: 2
+      points: 40
+      statement: "Everything in mode `audio` that random play does not reach. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/check.sh keys audio`. Too big for one sitting: propose a split."
+      checks: [audio_keys]
+      blocked_by: [audio-play, keys]
+    - id: playable
+      title: "The game you can play"
+      kind: port
+      level: 4
+      points: 160
+      statement: "Write crates/doom-play: a window, keyboard, mouse and sound card around doom-core, at a steady 35 tics a second. No external crates: load the system's SDL2 at run time (dlopen), with `unsafe` kept in one small module. It also needs the options in scripts/play.sh (`--backend null --trace`), which the check uses to prove that it runs the same core. Attach a screenshot or a short recording to the pull request. The C source is the specification; docs/FORMAT.md describes the output. Check locally: `sh scripts/play.sh`. Too big for one sitting: propose a split."
+      checks: [playable]
+      blocked_by: [audio-play, menus, keys]
+
+task_kinds:
+  port: {description: "Rewrite one part of the original in Rust so that its check passes."}
+
+templates:
+  cover:
+    title: "Make {item} match the original"
+    kind: port
+    statement: "The board found that the check {item} no longer matches the original on the default branch. swarm.yaml lists the check with its case kind and mode. Reproduce it with `sh scripts/check.sh KIND MODE SEED 40` (docs/FORMAT.md explains how to find the first difference) and fix the port."
+    params:
+      item: {type: string, pattern: "[a-z0-9_]+"}

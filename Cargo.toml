@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/doom-core", "crates/doom-cli", "crates/doom-play"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+[profile.release]
+debug = 1
+# DOOM's arithmetic wraps. Use wrapping_* explicitly; this only keeps release
+# and test builds honest by panicking where the port forgot.
+overflow-checks = true

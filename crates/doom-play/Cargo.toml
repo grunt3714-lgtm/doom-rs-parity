@@ -1,0 +1,8 @@
+[package]
+name = "doom-play"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+doom-core = { path = "../doom-core" }
