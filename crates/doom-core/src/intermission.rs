@@ -1,8 +1,8 @@
 //! What comes after a level (`G_DoCompleted` and what follows it in
 //! `g_game.c`): the statistics (`wi_stuff.c`) and the story texts
 //! (`f_finale.c`): when the game goes on, and where. How they look is in
-//! `stats_screen` and `finale`. The cast of monsters after the last text is not
-//! ported yet.
+//! `stats_screen` and `finale`. The cast of monsters after the last text is in
+//! `cast`.
 
 use crate::{
     finale,
@@ -404,12 +404,15 @@ impl Game {
         let pressed = self.players.iter().any(|p| p.cmd.buttons != 0);
         if commercial && self.finalecount > 50 && pressed {
             if self.map == 30 {
-                self.finale_stage = FinaleStage::Cast;
+                self.start_cast();
             } else {
                 self.action = GameAction::WorldDone;
             }
         }
         self.finalecount = self.finalecount.wrapping_add(1);
+        if self.finale_stage == FinaleStage::Cast {
+            self.cast_ticker();
+        }
         if commercial || self.finale_stage != FinaleStage::Text {
             return;
         }

@@ -32,49 +32,50 @@ impl Default for Title {
     }
 }
 
-/// What is known about an argument of the original: how many words follow it.
-const ARGUMENTS: [(&str, usize); 7] = [
-    ("-skill", 1),
-    ("-episode", 1),
-    ("-warp", 2),
-    ("-nomonsters", 0),
-    ("-fast", 0),
-    ("-respawn", 0),
-    ("-playdemo", 1),
-];
+/// The arguments of the original that are ported.
+const ARGUMENTS: [&str; 7] =
+    ["-skill", "-episode", "-warp", "-nomonsters", "-fast", "-respawn", "-playdemo"];
+
+/// `M_CheckParmWithArgs`: the words after the first `name` that has at least
+/// `count` of them. They can be anything, also other arguments.
+fn find<'a>(args: &'a [&'a str], name: &str, count: usize) -> Option<&'a [&'a str]> {
+    let last = args.len().saturating_sub(count);
+    let at = args[..last].iter().position(|a| a.eq_ignore_ascii_case(name))?;
+    Some(&args[at + 1..])
+}
+
+/// `atoi`: the number that a word starts with, or 0. It is read as a `long`,
+/// and its lower half counts.
+fn atoi(word: &str) -> i32 {
+    let digits = word.strip_prefix(['+', '-']).unwrap_or(word);
+    let sign = if word.starts_with('-') { -1 } else { 1 };
+    let digits = digits.bytes().take_while(u8::is_ascii_digit).map(|d| i64::from(d - b'0'));
+    digits.fold(0_i64, |n, digit| n.saturating_mul(10).saturating_add(sign * digit)) as i32
+}
 
 impl Game {
     /// The end of `D_DoomMain`: what the command line asks for, or the title.
     pub(crate) fn start(&mut self, args: &[&str]) -> Result<(), Stop> {
         let commercial = self.mode == GameMode::Commercial;
-        // Every argument is ported, or the run stops.
-        let mut rest = args;
-        while let Some((arg, more)) = rest.split_first() {
-            let Some((name, words)) = ARGUMENTS.iter().find(|(name, _)| name == arg) else {
-                return Stop::unported(&format!("the argument {arg}"));
-            };
-            let least = (*words).min(1);
-            if more.len() < least {
-                return Stop::unported(&format!("{name} without a value"));
-            }
-            let second = *words == 2 && !commercial && more.len() > 1;
-            rest = &more[least + usize::from(second && !more[1].starts_with('-'))..];
-        }
-
-        // `M_CheckParm`: the first one counts.
-        let after = |name: &str, n: usize| {
-            let at = args.iter().position(|a| *a == name)?;
-            args.get(at + n).copied()
+        // Every argument is ported, or the run stops. Other words do nothing,
+        // and neither do -1, -2 and -3, which are sizes of the window.
+        let is_ported = |arg: &str| ARGUMENTS.iter().any(|a| a.eq_ignore_ascii_case(arg));
+        let is_argument = |arg: &str| {
+            let name = arg.strip_prefix('-');
+            name.is_some_and(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
         };
+        if let Some(arg) = args.iter().find(|a| is_argument(a) && !is_ported(a)) {
+            return Stop::unported(&format!("the argument {arg}"));
+        }
         // `myargv[p + 1][0] - zero`
         let digit = |text: &str, zero: u8| {
             let first = text.bytes().next().unwrap_or(0);
             i32::from(first) - i32::from(zero)
         };
-        self.nomonsters = after("-nomonsters", 0).is_some();
-        self.fast = after("-fast", 0).is_some();
-        self.respawn = after("-respawn", 0).is_some();
-        if let Some(name) = after("-playdemo", 1) {
+        self.nomonsters = find(args, "-nomonsters", 0).is_some();
+        self.fast = find(args, "-fast", 0).is_some();
+        self.respawn = find(args, "-respawn", 0).is_some();
+        if let Some([name, ..]) = find(args, "-playdemo", 1) {
             self.single_demo = true;
             self.defer_demo(name);
             return Ok(());
@@ -82,20 +83,20 @@ impl Game {
 
         let (mut skill, mut episode, mut map) = (2, 1, 1);
         let mut autostart = false;
-        if let Some(text) = after("-skill", 1) {
+        if let Some([text, ..]) = find(args, "-skill", 1) {
             skill = digit(text, b'1');
             autostart = true;
         }
-        if let Some(text) = after("-episode", 1) {
+        if let Some([text, ..]) = find(args, "-episode", 1) {
             episode = digit(text, b'0');
             autostart = true;
         }
-        if let Some(text) = after("-warp", 1) {
+        if let Some([text, more @ ..]) = find(args, "-warp", 1) {
             if commercial {
-                map = text.parse().or_else(|_| Stop::unported("this -warp"))?;
+                map = atoi(text);
             } else {
                 episode = digit(text, b'0');
-                map = after("-warp", 2).map_or(1, |text| digit(text, b'0'));
+                map = more.first().map_or(1, |text| digit(text, b'0'));
             }
             autostart = true;
         }
@@ -196,6 +197,40 @@ mod tests {
         g.start(&["-warp", "1", "-fast"]).unwrap();
         assert_eq!((g.skill, g.map, g.fast), (2, 1, true));
         assert!(matches!(g.start(&["-deathmatch"]), Err(Stop::Unported(_))));
-        assert!(matches!(g.start(&["-skill"]), Err(Stop::Unported(_))));
+        // Any case, any number of times, and with words that mean nothing.
+        g.start(&["-WARP", "1x", "-skill", "-skill", "5", "end"]).unwrap();
+        assert_eq!((g.skill, g.episode, g.map), (b'-' as i32 - b'1' as i32, 1, 1));
+        assert!(!g.nomonsters && !g.fast);
+        // A value can look like an argument, and an argument can be a value.
+        g.start(&["-warp", "1", "-1", "-+3"]).unwrap();
+        // `G_InitNew` makes 1 of a map below 1.
+        assert_eq!((g.episode, g.map), (1, 1));
+    }
+
+    #[test]
+    fn the_warp_of_doom2_is_one_number() {
+        let mut g = room(0, &[PLAYER]);
+        g.mode = GameMode::Commercial;
+        // The room is no level of DOOM II, so the start ends there.
+        for (args, fast, map) in [
+            (["-warp", "7x", "1"], false, "MAP07"),
+            (["-warp", "3", "-1"], false, "MAP03"),
+            (["-warp", "-fast", "7"], true, "MAP01"),
+        ] {
+            let end = g.start(&args);
+            assert!(matches!(&end, Err(Stop::Fatal(text)) if text.contains(map)), "{end:?}");
+            assert_eq!(g.fast, fast);
+        }
+    }
+
+    #[test]
+    fn an_argument_without_its_value_is_none() {
+        let mut g = room(0, &[PLAYER]);
+        g.start(&["-skill"]).unwrap();
+        g.ticker().unwrap();
+        assert_eq!(g.gamestate, GameState::DemoScreen);
+        assert_eq!(["12", "7x", "-3", "+5", "x"].map(atoi), [12, 7, -3, 5, 0]);
+        let large = ["99999999999", "99999999999999999999", "-99999999999999999999"];
+        assert_eq!(large.map(atoi), [1215752191, -1, 0]);
     }
 }

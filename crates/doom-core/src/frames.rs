@@ -7,9 +7,8 @@
 use crate::{
     case::Case,
     display::Display,
-    finale,
     fnv,
-    game::{Game, GameState},
+    game::Game,
     mixer::SAMPLES_PER_TIC,
     sim::{state_hash, Script},
     stop::Stop,
@@ -62,9 +61,6 @@ fn run_frames(
     out: &mut String,
 ) -> Result<(), Stop> {
     show.begin()?;
-    // The cast, which is not ported, changes nothing in the state, unless there
-    // are keys or a mouse: the time of its melt counts for the menu.
-    show.skip_unported = output == Output::State && script.events.is_empty();
     let (mut frame, mut tic) = (0, 0);
     while output == Output::State || frame != script.tics {
         let goes_on = show.frame_after(|game| {
@@ -102,8 +98,6 @@ pub struct Show {
     display: Display,
     /// The samples of the last frame: left, right, left...
     pcm: [i16; SAMPLES_PER_TIC * 2],
-    /// The cast, which is not ported, is left out. Otherwise it stops the game.
-    skip_unported: bool,
 }
 
 impl Show {
@@ -114,7 +108,7 @@ impl Show {
         if music {
             game.play_music()?;
         }
-        Ok(Show { game, display, pcm: [0; SAMPLES_PER_TIC * 2], skip_unported: false })
+        Ok(Show { game, display, pcm: [0; SAMPLES_PER_TIC * 2] })
     }
 
     /// Starts what these arguments of the original ask for, or the title.
@@ -149,10 +143,7 @@ impl Show {
             }
             tic_with_sound(game)?;
             game.update_sounds();
-            let end = game.gamestate == GameState::Finale && finale::unported(game).is_some();
-            if !(end && self.skip_unported) {
-                display.draw(game)?;
-            }
+            display.draw(game)?;
         }
         // A melt that has just started shows its first picture at once.
         if display.is_melting() {

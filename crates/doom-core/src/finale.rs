@@ -1,10 +1,12 @@
 //! The story after some levels, and the pictures after it (`f_finale.c`). The
-//! cast of monsters is not ported yet.
+//! cast of monsters is in `cast`.
 
 use crate::{
+    cast,
     game::{Game, GameMode},
     intermission::{FinaleStage, TEXTSPEED},
     messages::Font,
+    render::Renderer,
     sound::SoundOrigin,
     sounds::SFX_PISTOL,
     stop::Stop,
@@ -31,26 +33,25 @@ pub(crate) fn story(game: &Game) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// What `draw` cannot draw yet, if that is what comes now.
-pub(crate) fn unported(game: &Game) -> Option<&'static str> {
+/// `F_Drawer`
+pub(crate) fn draw(
+    game: &mut Game,
+    font: &Font,
+    renderer: &Renderer,
+    screen: &mut [u8],
+) -> Result<(), Stop> {
     match game.finale_stage {
-        FinaleStage::Text if story(game).is_some() => None,
-        FinaleStage::Text => Some("a story after this level"),
-        FinaleStage::ArtScreen => None,
-        FinaleStage::Cast => Some("F_CastDrawer"),
+        FinaleStage::Text => write_text(game, font, screen),
+        FinaleStage::ArtScreen => Ok(draw_art(game, screen)?),
+        FinaleStage::Cast => Ok(cast::draw(game, font, renderer, screen)?),
     }
 }
 
-/// `F_Drawer`
-pub(crate) fn draw(game: &mut Game, font: &Font, screen: &mut [u8]) -> Result<(), Stop> {
-    if let Some(what) = unported(game) {
-        return Stop::unported(what);
-    }
-    if game.finale_stage == FinaleStage::ArtScreen {
-        return Ok(draw_art(game, screen)?);
-    }
+/// `F_TextWrite`
+fn write_text(game: &Game, font: &Font, screen: &mut [u8]) -> Result<(), Stop> {
     let Some((flat, text)) = story(game) else {
-        return Ok(());
+        // No level without a story leads here.
+        return Stop::unported("a story after this level");
     };
     let strings = &game.defs.strings;
     let flat = game.wad.lump_by_name(strings.get(flat))?;

@@ -4,7 +4,6 @@
 use crate::{
     game::{Game, GameAction, GameState, TicCmd, BTS_PAUSE, BTS_SAVEGAME, BT_ATTACK, BT_CHANGE},
     game::{BTS_SAVESHIFT, BT_SPECIAL, BT_USE, BT_WEAPONSHIFT, MAXPLAYERS},
-    intermission::FinaleStage,
     stop::Stop,
 };
 use std::collections::VecDeque;
@@ -298,9 +297,8 @@ impl Game {
                 return Ok(());
             }
         }
-        let cast = self.gamestate == GameState::Finale && self.finale_stage == FinaleStage::Cast;
-        if cast && pressed.is_some() {
-            return Stop::unported("F_CastResponder");
+        if pressed.is_some() && self.finale_responder() {
+            return Ok(());
         }
 
         match event {
