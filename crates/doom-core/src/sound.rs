@@ -357,3 +357,117 @@ impl Game {
         (volume > 0).then_some((volume, sep))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        game::tests::{room, PLAYER},
+        info::MT_TROOP,
+        spec::{Button, ButtonPart},
+    };
+
+    /// The player at (64, 64) looking north, in a level without sounds or
+    /// music in its data. Its sector is heard from (`x`, 64).
+    fn level(map: i32, x: i32) -> Game {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        g.sound = Sound::default();
+        g.map = map;
+        g.level.sectors[0].soundorg = (x * FRACUNIT, 64 * FRACUNIT);
+        g
+    }
+
+    fn heard(map: i32, x: i32) -> Option<(i32, i32)> {
+        level(map, x).heard_from(SoundOrigin::Sector(0), START_VOLUME)
+    }
+
+    #[test]
+    fn far_sounds_are_softer_and_come_from_their_side() {
+        // North: the right side is 128 + 96, the left one 128 - 95.
+        assert_eq!(heard(1, 64 + 100), Some((64, 224)));
+        assert_eq!(heard(1, 64 - 100), Some((64, 33)));
+        assert_eq!(heard(1, 64 + 700), Some((32, 224)));
+        assert_eq!(heard(1, 64 + 1184), Some((1, 224)));
+        // The volume is 0 before the clipping distance.
+        assert_eq!(heard(1, 64 + 1185), None);
+        assert_eq!(heard(1, 64 + 1201), None);
+        // On the eighth level there is always something left.
+        assert_eq!(heard(8, 64 + 700), Some((15 + 24, 224)));
+        assert_eq!(heard(8, 64 + 9000), Some((15, 224)));
+    }
+
+    #[test]
+    fn a_switch_turns_back_in_the_middle_of_the_map() {
+        let mut g = level(1, 5000);
+        g.buttons[1] = Some(Button {
+            line: 0,
+            part: ButtonPart::Top,
+            texture: 0,
+            timer: 7,
+        });
+        assert_eq!(g.place_of(SoundOrigin::Button(0)), Some((7, 0)));
+        assert_eq!(g.place_of(SoundOrigin::Button(15)), Some((0, 0)));
+        assert_eq!(g.heard_from(SoundOrigin::Button(0), START_VOLUME).unwrap().0, 64);
+    }
+
+    /// Takes all channels with effects of this priority.
+    fn busy(priority_of: i32) -> (Sound, impl Fn(usize) -> i32) {
+        let mut sound = Sound::default();
+        for (i, channel) in sound.channels.iter_mut().enumerate() {
+            *channel = Some(Channel {
+                sfx: i,
+                origin: SoundOrigin::Sector(i),
+                handle: -1,
+            });
+        }
+        // The effect on channel 5 matters less than the others.
+        (sound, move |sfx| if sfx == 5 { priority_of } else { 10 })
+    }
+
+    #[test]
+    fn a_more_important_effect_takes_the_channel_of_another() {
+        let (mut sound, priority_of) = busy(100);
+        // A small number is important.
+        assert_eq!(sound.free_channel(50, &priority_of), Some(5));
+        assert_eq!(sound.channels.iter().flatten().count(), CHANNELS - 1);
+        // Now it is free for anything.
+        assert_eq!(sound.free_channel(200, &priority_of), Some(5));
+
+        let (mut sound, priority_of) = busy(100);
+        assert_eq!(sound.free_channel(10, &priority_of), Some(0));
+        let (mut sound, priority_of) = busy(100);
+        assert_eq!(sound.free_channel(101, &priority_of), None);
+        sound.stop(SoundOrigin::Sector(3));
+        assert_eq!(sound.free_channel(101, &priority_of), Some(3));
+    }
+
+    #[test]
+    fn an_effect_that_the_data_lacks_ends_the_game_only_if_it_is_heard() {
+        let mut g = level(1, 64 + 1300);
+        g.start_sound(SoundOrigin::Sector(0), SFX_OOF);
+        assert_eq!(g.sound.check(), Ok(()));
+        let far = g.spawn_mobj(5000 * FRACUNIT, 0, 0, MT_TROOP);
+        g.start_sound(SoundOrigin::Thing(far), SFX_OOF);
+        assert_eq!(g.sound.check(), Ok(()));
+        g.start_sound(SoundOrigin::Nowhere, SFX_OOF);
+        assert!(matches!(g.sound.check(), Err(Stop::Fatal(_))));
+        // It is told once.
+        assert_eq!(g.sound.check(), Ok(()));
+    }
+
+    #[test]
+    fn only_what_is_heard_takes_a_random_number() {
+        let taken = |x, sfx| {
+            let mut g = level(1, x);
+            g.random.clear();
+            g.start_sound(SoundOrigin::Sector(0), sfx);
+            let next = g.random.m_random();
+            g.random.clear();
+            (0..9).position(|_| g.random.m_random() == next)
+        };
+        assert_eq!(taken(64, SFX_OOF), Some(1));
+        assert_eq!(taken(64 + 1185, SFX_OOF), Some(0));
+        assert_eq!(taken(64, SFX_ITEMUP), Some(0));
+    }
+}

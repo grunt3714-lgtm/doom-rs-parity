@@ -364,6 +364,8 @@ mod tests {
         // The first tic is not drawn. The second is, and nothing has a picture
         // here, not even the weapon. Its line is not written.
         let mut out = String::new();
+        // Its data has no music for the level, which ends the game too.
+        assert!(game.sound.check().is_err());
         let script = Script {
             tics: 5,
             demo: Vec::new(),
