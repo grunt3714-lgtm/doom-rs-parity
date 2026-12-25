@@ -85,27 +85,6 @@ pub(super) struct Edges {
     lowstep: Fixed,
 }
 
-/// How much the scale of a wall changes from one column to the next. The
-/// original does not compute it for a wall of one column and takes what the
-/// last wall left. That moves only `Edges`, after the column is drawn, but a
-/// later wall may use those.
-#[derive(Debug, Clone)]
-pub(super) struct ScaleSteps {
-    /// `rw_scalestep`
-    current: Fixed,
-    /// `scalestep` in each place of `drawsegs`, from this or an older frame.
-    drawsegs: [Fixed; MAXDRAWSEGS],
-}
-
-impl ScaleSteps {
-    pub fn new() -> ScaleSteps {
-        ScaleSteps {
-            current: 0,
-            drawsegs: [0; MAXDRAWSEGS],
-        }
-    }
-}
-
 /// A part of a wall while its columns are drawn (`rw_x` and so on).
 #[derive(Debug, Default)]
 struct Wall {
@@ -242,15 +221,14 @@ impl Renderer {
             self.scale_from_global_angle(angle, normal, distance)
         };
         let scale1 = scale_at(start);
-        let scale2 = if stop > start {
+        // For a single column the original leaves the old step, but never
+        // takes it.
+        let (scale2, scalestep) = if stop > start {
             let scale2 = scale_at(stop);
-            self.steps.current = (scale2 - scale1) / (stop - start);
-            self.steps.drawsegs[self.drawsegs.len()] = self.steps.current;
-            scale2
+            (scale2, (scale2 - scale1) / (stop - start))
         } else {
-            scale1
+            (scale1, 0)
         };
-        let scalestep = self.steps.current;
 
         let mut w = Wall {
             x: start,
@@ -266,7 +244,7 @@ impl Renderer {
             x2: stop,
             scale1,
             scale2,
-            scalestep: self.steps.drawsegs[self.drawsegs.len()],
+            scalestep,
             silhouette: 0,
             bsilheight: 0,
             tsilheight: 0,
@@ -570,7 +548,6 @@ impl Renderer {
         let Some(columns) = ds.maskedtexturecol else {
             return Ok(());
         };
-        self.steps.current = ds.scalestep;
         let seg = &game.level.segs[ds.seg];
         let side = &game.level.sides[seg.sidedef];
         let Some(back) = seg.backsector else {
