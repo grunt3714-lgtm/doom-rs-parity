@@ -141,3 +141,48 @@ fn scroll_bunny(game: &mut Game, screen: &mut [u8]) -> Result<(), String> {
     }
     draw_centered(game, screen, &format!("END{stage}"), (13 * 8, 8 * 8))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        game::tests::{room, PLAYER},
+        sound::tests::asked_for,
+        wad::{tests::build, Wad},
+    };
+
+    /// A picture with nothing in it.
+    fn empty(width: usize) -> Vec<u8> {
+        let mut picture = [width as u16, 1, 0, 0].map(u16::to_le_bytes).concat();
+        let post = 8 + 4 * width as u32;
+        picture.extend((0..width).flat_map(|_| post.to_le_bytes()));
+        picture.push(0xff);
+        picture
+    }
+
+    #[test]
+    fn six_shots_write_the_end() {
+        let (wide, small) = (empty(WIDTH), empty(13 * 8));
+        let ends = ["END0", "END1", "END2", "END3", "END4", "END5", "END6"];
+        let mut lumps: Vec<(&[u8], &[u8])> = vec![(b"PFUB1", &wide), (b"PFUB2", &wide)];
+        lumps.extend(ends.map(|name| (name.as_bytes(), &small[..])));
+
+        let mut g = room(0, &[PLAYER]);
+        assert!(g.sound.check().is_ok());
+        g.wad = Wad::new(build(b"IWAD", &lumps)).unwrap();
+        let mut screen = vec![0; WIDTH * HEIGHT];
+        // They come again at the next end.
+        for _ in 0..2 {
+            let mut shots = Vec::new();
+            for count in 0..1300 {
+                g.finalecount = count;
+                scroll_bunny(&mut g, &mut screen).unwrap();
+                if let Some(sound) = asked_for(&mut g) {
+                    assert_eq!(sound, "pistol");
+                    shots.push(count);
+                }
+            }
+            assert_eq!(shots, [1185, 1190, 1195, 1200, 1205, 1210]);
+        }
+    }
+}

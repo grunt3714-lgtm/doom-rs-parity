@@ -400,13 +400,37 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         game::tests::{room, PLAYER},
         info::MT_TROOP,
         spec::{Button, ButtonPart},
+        wad::Wad,
     };
+
+    /// The effect that a game without sounds in its data has just asked for:
+    /// the name of the lump, without "ds".
+    pub(crate) fn asked_for(g: &mut Game) -> Option<String> {
+        let Err(Stop::Fatal(message)) = g.sound.check() else {
+            return None;
+        };
+        let name = message.strip_prefix("lump ds")?.strip_suffix(" not found")?;
+        Some(name.to_owned())
+    }
+
+    /// The music, and whether it starts again after its end.
+    pub(crate) fn playing(g: &Game) -> Option<(usize, bool)> {
+        Some((g.sound.song?, g.sound.music.as_ref()?.is_looping()?))
+    }
+
+    /// A game with the data and the music of this file in `wads/`.
+    pub(crate) fn with_music(iwad: &str) -> Game {
+        let path = format!("{}/../../wads/{iwad}.wad", env!("CARGO_MANIFEST_DIR"));
+        let mut g = Game::new(Wad::new(std::fs::read(path).unwrap()).unwrap()).unwrap();
+        g.play_music().unwrap();
+        g
+    }
 
     /// The player at (64, 64) looking north, in a level without sounds or
     /// music in its data. Its sector is heard from (`x`, 64).

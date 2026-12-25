@@ -433,7 +433,11 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::tests::{room, PLAYER};
+    use crate::{
+        game::tests::{room, PLAYER},
+        sound::tests::{playing, with_music},
+        sounds::MUS_EVIL,
+    };
 
     /// How many tics the numbers take, with a button in this one.
     fn tics(buttons_at: &[i32]) -> i32 {
@@ -534,6 +538,30 @@ mod tests {
         });
         assert!(g.force_wipe);
         assert_eq!(tics, Some(letters * TEXTSPEED + TEXTWAIT + 1));
+    }
+
+    #[test]
+    fn the_endings_have_their_music() {
+        let mut g = with_music("freedoom1");
+        for (episode, picture) in [(1, (MUS_VICTOR, true)), (3, (MUS_BUNNY, false))] {
+            (g.episode, g.map) = (episode, 8);
+            g.start_finale();
+            while g.finale_stage == FinaleStage::Text {
+                assert_eq!(playing(&g), Some((MUS_VICTOR, true)));
+                g.finale_ticker();
+            }
+            assert_eq!(playing(&g), Some(picture));
+        }
+
+        let mut g = with_music("freedoom2");
+        g.map = 30;
+        g.start_finale();
+        g.players[g.who].cmd.buttons = BT_USE;
+        while g.finale_stage == FinaleStage::Text {
+            assert_eq!(playing(&g), Some((MUS_READ_M, true)));
+            g.finale_ticker();
+        }
+        assert_eq!(playing(&g), Some((MUS_EVIL, true)));
     }
 
     #[test]

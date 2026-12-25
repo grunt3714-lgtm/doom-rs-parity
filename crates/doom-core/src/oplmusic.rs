@@ -361,6 +361,12 @@ impl Music {
         self.song.is_some()
     }
 
+    /// Whether the song starts again after its end.
+    #[cfg(test)]
+    pub(crate) fn is_looping(&self) -> Option<bool> {
+        self.song.as_ref().map(|song| song.looping)
+    }
+
     /// `I_OPL_SetMusicVolume`, 0 to 127.
     pub fn set_volume(&mut self, volume: u8) {
         let volume = u32::from(volume.min(127));

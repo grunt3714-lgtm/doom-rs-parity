@@ -208,7 +208,10 @@ pub(crate) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::tests::{room, PLAYER};
+    use crate::{
+        game::tests::{room, PLAYER},
+        sound::tests::asked_for,
+    };
 
     /// The cast has just started.
     fn cast() -> Game {
@@ -274,5 +277,57 @@ mod tests {
         wait_for(&mut g, S_PLAY_ATK1);
         assert_eq!(wait_for(&mut g, S_PLAY_RUN1), 1);
         assert!(!g.cast.attacking);
+    }
+
+    /// What the original plays in the cast of Freedoom 2 with a shot every 200
+    /// tics: the sounds, and how many tics after the shot they come.
+    const SOUNDS: [&str; CAST.len() + 1] = [
+        " pistol 57 131",
+        " podth1 0 posit2 34 shotgn 80 146",
+        " podth2 0 posit2 34 shotgn 80 84 88 89 93 97 98 102 106 107 111 115 161 165 169 170 174 \
+         178 179 183 187 188 192 196",
+        " podth2 0 bgsit1 44 claw 96 154",
+        " bgdth1 0 sgtsit 42 sgtatk 74 122 170",
+        " sgtdth 0 sklatk 124",
+        " firxpl 0 cacsit 35 firsht 76 127 178",
+        " cacdth 0 kntsit 54 firsht 98 158",
+        " kntdth 0 brssit 62 firsht 106 166",
+        " brsdth 0 bspsit 62 plasma 135 144 153 162",
+        " bspdth 0 pesit 69 sklatk 115 167",
+        " pedth 0 skesit 47 skeatk 72 skeswg 127 skepch 139 skeatk 170",
+        " skedth 0 mansit 49 firsht 117 137 157",
+        " mandth 0 vilsit 68 vilatk 93",
+        " vildth 0 spisit 73 shotgn 129 133 138 142 147 151 156 160",
+        " spidth 0 cybsit 144 rlaunc 186",
+        // The player shoots without a sound.
+        " cybdth 0",
+        " pldeth 0 posit1 74 pistol 132",
+    ];
+
+    #[test]
+    fn they_come_shoot_and_die_with_their_sounds() {
+        let mut g = cast();
+        // The music is not in the data either.
+        assert_eq!(asked_for(&mut g), None);
+        for (shots, sounds) in SOUNDS.iter().enumerate() {
+            let (mut heard, mut last) = (String::new(), String::new());
+            for tic in 0..200 {
+                let mut listen = |g: &mut Game| {
+                    let Some(sound) = asked_for(g) else { return };
+                    if sound != last {
+                        heard += &format!(" {sound}");
+                        last = sound;
+                    }
+                    heard += &format!(" {tic}");
+                };
+                if tic == 0 && shots > 0 {
+                    assert!(g.finale_responder());
+                    listen(&mut g);
+                }
+                g.cast_ticker();
+                listen(&mut g);
+            }
+            assert_eq!(heard, *sounds, "after {shots} shots");
+        }
     }
 }
