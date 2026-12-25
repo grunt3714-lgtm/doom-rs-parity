@@ -836,6 +836,7 @@ impl Game {
 
     fn menu_music_volume(&mut self, way: i32) -> Result<(), Stop> {
         self.menu.music_volume = (self.menu.music_volume + way * 2 - 1).clamp(0, 15);
+        self.sound.set_music_volume(self.menu.music_volume * 8);
         Ok(())
     }
 

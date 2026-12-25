@@ -181,7 +181,14 @@ impl Game {
         let buttons = self.player.cmd.buttons;
         if buttons & BT_SPECIAL != 0 {
             match buttons & BT_SPECIALMASK {
-                BTS_PAUSE => self.paused = !self.paused,
+                BTS_PAUSE => {
+                    self.paused = !self.paused;
+                    if self.paused {
+                        self.sound.pause();
+                    } else {
+                        self.sound.resume();
+                    }
+                }
                 BTS_SAVEGAME => {
                     if self.save_description.is_empty() {
                         self.save_description = "NET GAME".into();

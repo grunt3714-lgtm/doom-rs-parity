@@ -19,7 +19,7 @@ use crate::{
     messages::Messages,
     random::Random,
     savegame::{Save, SAVEFILES},
-    sound::SFX_VOLUME,
+    sound::{Sound, START_VOLUME},
     spec::{Button, MAXBUTTONS},
     status::Status,
     stop::Stop,
@@ -279,6 +279,7 @@ pub struct Game {
     pub turbodetected: bool,
 
     pub random: Random,
+    pub sound: Sound,
     pub skill: i32,
     pub episode: i32,
     pub map: i32,
@@ -388,6 +389,7 @@ impl Game {
             paused: false,
             turbodetected: false,
             random: Random::default(),
+            sound: Sound::default(),
             skill: SK_BABY,
             episode: 0,
             map: 0,
@@ -429,13 +431,16 @@ impl Game {
             status: Status::default(),
             messages: Messages::default(),
             force_wipe: false,
-            sfx_volume: SFX_VOLUME,
+            sfx_volume: START_VOLUME,
         })
     }
 
     /// `G_InitNew`
     pub fn init_new(&mut self, skill: i32, episode: i32, map: i32) -> Result<(), Stop> {
-        self.paused = false;
+        if self.paused {
+            self.paused = false;
+            self.sound.resume();
+        }
         let skill = skill.min(SK_NIGHTMARE);
         let episode = match self.mode {
             GameMode::Shareware => 1,
@@ -527,6 +532,7 @@ impl Game {
         self.player.secretcount = 0;
         self.player.viewz = 1;
         self.leveltime = 0;
+        self.start_level_sound();
         self.thinkers = Thinkers::default();
 
         let name = match self.mode {

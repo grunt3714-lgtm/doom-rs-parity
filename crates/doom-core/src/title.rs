@@ -4,6 +4,7 @@
 
 use crate::{
     game::{Game, GameAction, GameMode, GameState, PlayerState, TICRATE},
+    sounds::{MUS_DM2TTL, MUS_INTRO},
     stop::Stop,
     video::{self, Patch},
 };
@@ -131,11 +132,17 @@ impl Game {
         let retail = self.mode == GameMode::Retail;
         self.title.part = (self.title.part + 1) % if retail { 7 } else { 6 };
         match self.title.part {
-            0 => self.show_page("TITLEPIC", if commercial { TICRATE * 11 } else { 170 }),
+            0 => {
+                self.show_page("TITLEPIC", if commercial { TICRATE * 11 } else { 170 });
+                self.change_music(if commercial { MUS_DM2TTL } else { MUS_INTRO }, false);
+            }
             1 => self.defer_demo("demo1"),
             2 => self.show_page("CREDIT", 200),
             3 => self.defer_demo("demo2"),
-            4 if commercial => self.show_page("TITLEPIC", TICRATE * 11),
+            4 if commercial => {
+                self.show_page("TITLEPIC", TICRATE * 11);
+                self.change_music(MUS_DM2TTL, false);
+            }
             4 => self.show_page(if retail { "CREDIT" } else { "HELP2" }, 200),
             5 => self.defer_demo("demo3"),
             _ => self.defer_demo("demo4"),

@@ -85,20 +85,6 @@ impl Display {
         self.melt.is_some()
     }
 
-    /// A round of `D_RunFrame` without its tic, and all of the melt if there is
-    /// one: what mode `sim` does not show, but its state depends on.
-    pub fn show(&mut self, game: &mut Game) -> Result<(), Stop> {
-        self.draw(game)?;
-        if !self.is_melting() {
-            game.clock += 1;
-        }
-        while self.is_melting() {
-            self.melt(game)?;
-            game.clock += 1;
-        }
-        Ok(())
-    }
-
     /// `wipe_ScreenWipe`: one frame of the melt.
     /// The menu is drawn over it.
     pub fn melt(&mut self, game: &Game) -> Result<(), Stop> {

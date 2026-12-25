@@ -103,9 +103,9 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "mus" => mus::run(case),
         "opl" => opl::run(case),
         "snd" => snd::run(case, load),
-        "sim" => sim::run(case, load),
-        "video" => frames::run(case, load),
-        "audio" => Err(Failure::NotImplemented("audio")),
+        "sim" => frames::run(frames::Output::State, case, load),
+        "video" => frames::run(frames::Output::Picture, case, load),
+        "audio" => frames::run(frames::Output::Sound, case, load),
         "full" => Err(Failure::NotImplemented("full")),
         other => Err(Failure::Bad(format!("unknown mode {other}"))),
     }

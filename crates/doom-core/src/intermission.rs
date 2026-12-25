@@ -9,7 +9,9 @@ use crate::{
     game::{Game, GameAction, GameMode, GameState, BT_ATTACK, BT_USE, TICRATE},
     info::MF_SHADOW,
     sound::SoundOrigin,
-    sounds::{SFX_BAREXP, SFX_PISTOL, SFX_SGCOCK},
+    sounds::{
+        MUS_DM2INT, MUS_INTER, MUS_READ_M, MUS_VICTOR, SFX_BAREXP, SFX_PISTOL, SFX_SGCOCK,
+    },
     stats_screen::AnimState,
     stop::Stop,
 };
@@ -277,6 +279,9 @@ impl Game {
         let sounds = intermission.think(commercial);
         let shows_map = intermission.stage == Stage::ShowNextLoc && stage != Stage::ShowNextLoc;
         let is_over = intermission.is_over();
+        if intermission.tics == 1 {
+            self.change_music(if commercial { MUS_DM2INT } else { MUS_INTER }, true);
+        }
         for sound in sounds.into_iter().flatten() {
             self.start_sound(SoundOrigin::Nowhere, sound);
         }
@@ -318,6 +323,8 @@ impl Game {
         self.view_active = false;
         self.finale_stage = FinaleStage::Text;
         self.finalecount = 0;
+        let commercial = self.mode == GameMode::Commercial;
+        self.change_music(if commercial { MUS_READ_M } else { MUS_VICTOR }, true);
     }
 
     /// `F_Ticker`: in DOOM II a button ends the text, except after the last
