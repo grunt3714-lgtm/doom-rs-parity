@@ -60,6 +60,14 @@ struct Channel {
     handle: i32,
 }
 
+/// Where a player hears from, and which way they look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Listener {
+    x: Fixed,
+    y: Fixed,
+    angle: u32,
+}
+
 /// The variables of `s_sound.c`, with what plays the sounds.
 #[derive(Default)]
 pub struct Sound {
@@ -71,6 +79,10 @@ pub struct Sound {
     song: Option<usize>,
     /// `mus_paused`
     paused: bool,
+    /// Where the listening player was when the last level ended. While a level
+    /// is loaded, the player's thing in the original is still the freed one of
+    /// the last level, until the player is put into the new one.
+    left: Option<Listener>,
     /// The fatal error of a sound that the game data lacks.
     error: Option<Stop>,
 }
@@ -183,6 +195,7 @@ impl Game {
     /// `S_Start`: a level starts. Its sounds stop, and its music starts.
     pub(crate) fn start_level_sound(&mut self) {
         (0..CHANNELS).for_each(|channel| self.sound.stop_channel(channel));
+        self.sound.left = self.listener();
         // Music that goes on stays silent if it was. This never happens.
         self.sound.paused = false;
 
@@ -249,7 +262,7 @@ impl Game {
         let Some((volume, mut sep)) = self.heard_from(origin, volume) else {
             return;
         };
-        if self.place_of(origin) == self.players[self.console].mo.map(|mo| self.place(mo)) {
+        if self.place_of(origin) == self.listener().map(|l| (l.x, l.y)) {
             sep = NORM_SEP;
         }
 
@@ -326,6 +339,19 @@ impl Game {
         })
     }
 
+    /// Where the player at this screen hears from.
+    fn listener(&self) -> Option<Listener> {
+        let Some(mo) = self.players[self.console].mo else {
+            return self.sound.left;
+        };
+        let mobj = &self.thinkers[mo];
+        Some(Listener {
+            x: mobj.x,
+            y: mobj.y,
+            angle: mobj.angle,
+        })
+    }
+
     /// Whether a sound is the player's own, or comes from nowhere.
     fn is_listener(&self, origin: SoundOrigin) -> bool {
         match origin {
@@ -342,7 +368,7 @@ impl Game {
             return Some((volume, NORM_SEP));
         }
         let (x, y) = self.place_of(origin)?;
-        let listener = &self.thinkers[self.players[self.console].mo?];
+        let listener = self.listener()?;
         let distance = approx_distance(listener.x.wrapping_sub(x), listener.y.wrapping_sub(y));
         // On the eighth level of every episode everything is heard.
         let everything = self.map == 8;

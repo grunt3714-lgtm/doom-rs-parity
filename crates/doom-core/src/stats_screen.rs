@@ -241,13 +241,13 @@ impl<'a> Picture<'a> {
     fn draw_net_stats(&mut self, net: &NetStats) -> Result<(), String> {
         self.draw_finished()?;
         let star = self.patch("STFST01")?.width();
-        let left = 32 + star / 2 + if net.frags { 0 } else { 32 };
+        let left = 32 + star / 2 + if self.wi.frags { 0 } else { 32 };
         let column = |i: i32| left + i * NG_SPACINGX;
         // The word that is in the French game.
         let french = self.game.wad.check_num_for_name("WIOBJ").is_some();
         let items = if french { "WIOBJ" } else { "WIOSTI" };
         let titles = ["WIOSTK", items, "WIOSTS", "WIFRGS"];
-        for (i, name) in (1..).zip(titles).take(if net.frags { 4 } else { 3 }) {
+        for (i, name) in (1..).zip(titles).take(if self.wi.frags { 4 } else { 3 }) {
             let width = self.patch(name)?.width();
             self.put(column(i) - width, NG_STATSY, name)?;
         }
@@ -263,7 +263,7 @@ impl<'a> Picture<'a> {
             for (i, (percent, _)) in (1..).zip([kills, items, secrets]) {
                 self.draw_percent(column(i) - sign, y + 10, percent)?;
             }
-            if net.frags {
+            if self.wi.frags {
                 self.draw_number(column(4), y + 10, frags.0, None)?;
             }
             y += WI_SPACINGY;
