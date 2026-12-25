@@ -1,4 +1,4 @@
-//! The status bar (`st_stuff.c`, `st_lib.c`), for one player: what the face
+//! The status bar (`st_stuff.c`, `st_lib.c`), of one player: what the face
 //! does in each tic, the numbers and keys, and the colour flashes of the whole
 //! screen.
 

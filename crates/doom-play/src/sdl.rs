@@ -6,6 +6,7 @@
 //! its versions.
 
 use std::{
+    env,
     ffi::{c_char, c_int, c_void, CStr, CString},
     marker::PhantomData,
     ptr::{null, null_mut, NonNull},
@@ -107,6 +108,7 @@ functions! {
     SDL_Init: fn(u32) -> c_int;
     SDL_Quit: fn();
     SDL_GetError: fn() -> *const c_char;
+    SDL_GetCurrentVideoDriver: fn() -> *const c_char;
     SDL_SetHint: fn(*const c_char, *const c_char) -> c_int;
     SDL_CreateWindow: fn(*const c_char, c_int, c_int, c_int, c_int, u32) -> *mut RawWindow;
     SDL_SetWindowMinimumSize: fn(*mut RawWindow, c_int, c_int);
@@ -171,6 +173,8 @@ pub struct Sdl {
     _one_thread: PhantomData<*const ()>,
 }
 
+const NO_DISPLAY: &str = "Is there a display (DISPLAY, WAYLAND_DISPLAY)?";
+
 impl Sdl {
     /// Loads the library and connects to the display, and to the sound system
     /// if it is wanted.
@@ -189,10 +193,16 @@ impl Sdl {
         let sdl = Sdl { f, _one_thread: PhantomData };
         // SAFETY: always allowed. If it fails, `Drop` cleans up.
         if unsafe { (sdl.f.SDL_Init)(INIT_VIDEO) } != 0 {
-            return Err(format!(
-                "cannot open a window: {}. Is there a display (DISPLAY, WAYLAND_DISPLAY)?",
-                sdl.error()
-            ));
+            return Err(format!("cannot open a window: {}. {NO_DISPLAY}", sdl.error()));
+        }
+        // SAFETY: always allowed; it returns nothing or a constant text.
+        let driver = unsafe { (sdl.f.SDL_GetCurrentVideoDriver)() };
+        // Without a display SDL2 can take one that nobody sees.
+        let unseen = [c"offscreen", c"dummy"];
+        // SAFETY: it is no null pointer, and ends with a zero.
+        let is_unseen = !driver.is_null() && unseen.contains(&unsafe { CStr::from_ptr(driver) });
+        if is_unseen && env::var_os("SDL_VIDEODRIVER").is_none() {
+            return Err(format!("cannot open a window. {NO_DISPLAY}"));
         }
         // SAFETY: always allowed.
         if sound && unsafe { (sdl.f.SDL_Init)(INIT_AUDIO) } != 0 {

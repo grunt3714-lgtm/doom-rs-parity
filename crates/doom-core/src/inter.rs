@@ -184,7 +184,8 @@ impl Game {
         let counts = item.flags & MF_COUNTITEM != 0;
         let sprite = item.sprite;
         let misc = self.defs.misc;
-        let (health, commercial) = (self.players[self.who].health, self.mode == GameMode::Commercial);
+        let health = self.players[self.who].health;
+        let commercial = self.mode == GameMode::Commercial;
 
         let (taken, message) = match sprite {
             SPR_ARM1 => (self.players[self.who].give_armor(misc.green_armor_class), GOTARMOR),
@@ -256,9 +257,10 @@ impl Game {
             SPR_SHEL => (self.give_ammo(AM_SHELL, 1)?, GOTSHELLS),
             SPR_SBOX => (self.give_ammo(AM_SHELL, 5)?, GOTSHELLBOX),
             SPR_BPAK => {
-                if !self.players[self.who].backpack {
-                    self.players[self.who].maxammo = self.players[self.who].maxammo.map(|n| n.wrapping_mul(2));
-                    self.players[self.who].backpack = true;
+                let player = &mut self.players[self.who];
+                if !player.backpack {
+                    player.maxammo = player.maxammo.map(|n| n.wrapping_mul(2));
+                    player.backpack = true;
                 }
                 for ammo in 0..NUMAMMO as i32 {
                     self.give_ammo(ammo, 1)?;

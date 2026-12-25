@@ -233,7 +233,8 @@ mod tests {
         let mut g = play();
         say(&mut g, "idkfa");
         assert_eq!((g.players[g.who].armorpoints, g.players[g.who].cards), (200, [true; 6]));
-        assert_eq!((g.players[g.who].ammo, g.players[g.who].weaponowned), (g.players[g.who].maxammo, [true; 9]));
+        let p = &g.players[g.who];
+        assert_eq!((p.ammo, p.weaponowned), (p.maxammo, [true; 9]));
         say(&mut g, "idbeholdl");
         assert!(g.players[g.who].powers[PW_INFRARED] > 1);
         say(&mut g, "idbeholdl");

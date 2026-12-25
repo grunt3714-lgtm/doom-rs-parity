@@ -319,7 +319,8 @@ mod tests {
             topcountdown: 5,
         };
         let floor = Floor { kind: FloorKind::DonutRaise, crush: 1, texture: 9, ..Field::blank() };
-        let ceiling = Ceiling { kind: CeilingKind::SilentCrushAndRaise, speed: 7, ..Field::blank() };
+        let kind = CeilingKind::SilentCrushAndRaise;
+        let ceiling = Ceiling { kind, speed: 7, ..Field::blank() };
         let flash = LightFlash { count: 1, maxtime: 2, ..Field::blank() };
         let strobe = Strobe { minlight: 3, brighttime: 4, ..Field::blank() };
         let glow = Glow { maxlight: 5, direction: -1, ..Field::blank() };

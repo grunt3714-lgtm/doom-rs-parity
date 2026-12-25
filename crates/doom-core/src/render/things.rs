@@ -326,12 +326,13 @@ impl Renderer {
 
     /// `R_DrawPlayerSprites`: the weapon in the player's hands and its flash.
     fn draw_player_sprites(&mut self, game: &Game, screen: &mut [u8]) -> Result<(), String> {
-        let Some(mo) = game.players[game.view_player].mo.and_then(|id| game.thinkers.mobj(id)) else {
+        let player = &game.players[game.view_player];
+        let Some(mo) = player.mo.and_then(|id| game.thinkers.mobj(id)) else {
             return Ok(());
         };
         let sector = game.level.sector(game.level.subsectors[mo.subsector].sector);
         let lights = self.light_row(sector.lightlevel.into(), 0);
-        for psp in game.players[game.view_player].psprites {
+        for psp in player.psprites {
             self.draw_psprite(game, screen, psp, lights)?;
         }
         Ok(())

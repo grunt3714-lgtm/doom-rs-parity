@@ -1,4 +1,4 @@
-//! The text over the view (`hu_stuff.c`, `hu_lib.c`), for one player: the
+//! The text over the view (`hu_stuff.c`, `hu_lib.c`), of one player: the
 //! message in the first line, and the title of the level, which belongs to the
 //! automap. Nobody can chat, but the original also erases the chat's line.
 

@@ -27,6 +27,33 @@ You need `gcc` and a Rust toolchain, or the image named in `swarm.yaml`.
     sh scripts/check.sh math math      # compare one part on random cases
     sh scripts/check.sh all full 1 8   # compare everything, seed 1, 8 cases
 
+## Play
+
+You need a Rust toolchain, and SDL2 on your computer (`libsdl2-2.0-0` in Debian
+and Ubuntu, `SDL2` in Fedora). The program looks for SDL2 when it starts; no
+development files are needed. The window is for Linux only so far.
+
+    cargo run --release -p doom-play -- --iwad wads/doom1.wad
+
+`--help` lists the options: `--warp 1 3 --skill 4` starts in a level, and
+`--fullscreen`, `--no-sound` and `--no-mouse` do what they say. Alt+Enter changes
+between a window and the whole screen.
+
+| | |
+|---|---|
+| arrows, Shift | walk and turn, run |
+| Alt, or `,` and `.` | go sideways |
+| Ctrl, Space | fire, open |
+| 1 to 7 | choose a weapon |
+| Tab, Esc, Pause | map, menu, pause |
+| F2, F3, F6, F9 | save, load, quick save, quick load |
+| mouse | turn and walk; the left button fires |
+
+Saved games and settings are in `~/.local/share/doom-rs` (`--data` names another
+place). They are this program's own: the original's files do not work here.
+
+What is not ported yet stops the game with a message that names it.
+
 ## Notes for porters
 
 * `ref/chocolate-doom/src` is the specification. When it looks wrong, copy it:

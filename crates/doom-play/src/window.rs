@@ -144,7 +144,9 @@ impl Device for Window<'_> {
                         game(event);
                     }
                 }
-                SdlEvent::Wheel { y } if mouse => self.mouse.wheel(y).into_iter().for_each(&mut *game),
+                SdlEvent::Wheel { y } if mouse => {
+                    self.mouse.wheel(y).into_iter().for_each(&mut *game);
+                }
                 SdlEvent::Button { .. } | SdlEvent::Wheel { .. } => {}
                 SdlEvent::Visible(visible) => self.visible = visible,
                 SdlEvent::Focus(focused) => self.focused = focused,

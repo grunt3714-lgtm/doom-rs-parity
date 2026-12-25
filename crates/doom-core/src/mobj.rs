@@ -656,7 +656,7 @@ impl Game {
             self.action = GameAction::LoadLevel;
             return Ok(());
         }
-        let body = self.players[who].mo.ok_or_else(|| "G_DoReborn: a player without a thing".to_string())?;
+        let body = self.as_player(who, |game| game.player_mo());
         self.thinkers[body].player = None;
         // The player's own start, the others, and the own one in any case.
         for start in [who, 0, 1, 2, 3] {

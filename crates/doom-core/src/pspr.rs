@@ -147,7 +147,8 @@ impl Game {
         }
 
         // Put it away for another one, or because the player is dead.
-        if self.players[self.who].pendingweapon != WP_NOCHANGE || self.players[self.who].health == 0 {
+        let player = &self.players[self.who];
+        if player.pendingweapon != WP_NOCHANGE || player.health == 0 {
             return self.set_psprite(PS_WEAPON, self.defs.weaponinfo[weapon].downstate);
         }
 
