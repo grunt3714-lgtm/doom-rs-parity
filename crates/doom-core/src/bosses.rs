@@ -81,7 +81,6 @@ impl Game {
     /// `A_BrainAwake`: finds the places where cubes can go.
     pub(crate) fn brain_awake(&mut self) -> Result<(), Stop> {
         self.braintargeton = 0;
-        self.lost_braintargets = false;
         self.braintargets = self
             .thinkers
             .iter()
@@ -103,9 +102,6 @@ impl Game {
         self.brain_easy = !self.brain_easy;
         if self.skill <= SK_EASY && !self.brain_easy {
             return Ok(());
-        }
-        if self.lost_braintargets {
-            return Stop::unported("A_BrainSpit after a game was loaded");
         }
         let Some(&target) = self.braintargets.get(self.braintargeton) else {
             let message = "A_BrainSpit: numbraintargets was 0 (vanilla crashes here)";
@@ -258,5 +254,37 @@ mod tests {
         g.players[g.who].health = 1;
         g.boss_death(last).unwrap();
         assert_eq!(g.action, GameAction::Completed);
+    }
+
+    #[test]
+    fn the_last_boss_of_a_loaded_game_spits_at_its_old_targets() {
+        let mut g = room(0, &[PLAYER]);
+        g.init_new(2, 1, 1).unwrap();
+        g.spawn_mobj(64 * FRACUNIT, 16 * FRACUNIT, 0, MT_BOSSSPIT);
+        let places = [100, 120].map(|y| (40 * FRACUNIT, y * FRACUNIT));
+        for (x, y) in places {
+            g.spawn_mobj(x, y, 0, MT_BOSSTARGET);
+        }
+        g.brain_awake().unwrap();
+        let spit_at = |g: &mut Game| {
+            let eye = |(id, _): &(ThinkerId, _)| {
+                g.thinkers.mobj(*id).is_some_and(|m| m.kind == MT_BOSSSPIT)
+            };
+            let eye = g.thinkers.iter().find(eye).unwrap().0;
+            g.brain_spit(eye).unwrap();
+            let cube = g.thinkers.mobjs().filter(|m| m.kind == MT_SPAWNSHOT).last().unwrap();
+            let target = &g.thinkers[cube.target.unwrap()];
+            assert_eq!(target.kind, MT_BOSSTARGET);
+            (target.x, target.y)
+        };
+        assert_eq!(spit_at(&mut g), places[0]);
+        g.save_slot = 1;
+        g.do_save_game().unwrap();
+        // It goes on with the next one, also when loaded again.
+        for place in [places[1], places[0]] {
+            g.load_game(1);
+            g.do_load_game().unwrap();
+            assert_eq!(spit_at(&mut g), place);
+        }
     }
 }

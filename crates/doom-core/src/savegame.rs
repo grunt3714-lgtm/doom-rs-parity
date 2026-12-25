@@ -10,7 +10,7 @@ use crate::{
     mobj::Mobj,
     stop::Stop,
     strings::GGSAVED,
-    thinker::{Thinker, Thinkers},
+    thinker::Thinker,
 };
 
 /// How many games the menu shows.
@@ -206,10 +206,9 @@ impl Game {
 
     /// `P_UnArchiveThinkers`: nobody remembers whom it was after.
     fn restore_things(&mut self, things: Vec<Mobj>) {
-        self.thinkers = Thinkers::default();
+        self.clear_thinkers();
         self.level.sectors.iter_mut().for_each(|s| s.thinglist = None);
         self.level.blockmap.links.fill(None);
-        self.lost_braintargets = !self.braintargets.is_empty();
         for thing in things {
             let player = thing.player;
             let id = self.thinkers.add(Thinker::Mobj(Box::new(Mobj {

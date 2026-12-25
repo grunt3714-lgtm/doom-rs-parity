@@ -359,12 +359,9 @@ pub struct Game {
     /// Changes when the lines are looked at anew. See `Line::validcount`.
     pub validcount: i32,
     /// `braintargets`: where the last boss sends its cubes, and
-    /// `braintargeton`, the next of them.
+    /// `braintargeton`, the next of them. They live longer than a level.
     pub braintargets: Vec<ThinkerId>,
     pub braintargeton: usize,
-    /// They were lost with a loaded game. The original goes on with what is
-    /// in their memory now.
-    pub lost_braintargets: bool,
     /// `easy` of `A_BrainSpit`: every other cube is left out in easy games.
     /// It lives longer than a level.
     pub brain_easy: bool,
@@ -472,7 +469,6 @@ impl Game {
             validcount: 1,
             braintargets: Vec::new(),
             braintargeton: 0,
-            lost_braintargets: false,
             brain_easy: false,
             secret_exit: false,
             next_map: 1,
@@ -599,7 +595,7 @@ impl Game {
         self.players[self.who].viewz = 1;
         self.leveltime = 0;
         self.start_level_sound();
-        self.thinkers = Thinkers::default();
+        self.clear_thinkers();
 
         let name = match self.mode {
             GameMode::Commercial => format!("MAP{:02}", self.map),
@@ -613,6 +609,17 @@ impl Game {
         self.input.release();
         self.paused = false;
         Ok(())
+    }
+
+    /// `P_InitThinkers`, when a level or a saved game starts. The last boss of
+    /// a loaded game is awake already and does not look for `braintargets`
+    /// again: the original goes on with its pointers to the old ones, in memory
+    /// that is free but almost always unchanged.
+    pub(crate) fn clear_thinkers(&mut self) {
+        let old = std::mem::take(&mut self.thinkers);
+        for target in &mut self.braintargets {
+            *target = self.thinkers.add_gone(old[*target].clone());
+        }
     }
 
     /// `G_ExitLevel`

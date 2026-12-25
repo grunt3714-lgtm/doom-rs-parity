@@ -62,6 +62,14 @@ impl Thinkers {
         }
     }
 
+    /// A thing of an earlier level that somebody still points to.
+    pub(crate) fn add_gone(&mut self, mobj: Mobj) -> ThinkerId {
+        let id = ThinkerId(self.next);
+        self.next += 1;
+        self.gone.insert(id, Box::new(mobj));
+        id
+    }
+
     /// Takes a removed thinker off the list.
     pub(crate) fn free(&mut self, id: ThinkerId) {
         self.list.remove(&id);
