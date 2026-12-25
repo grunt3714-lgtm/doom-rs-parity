@@ -122,6 +122,10 @@ pub struct Game {
     pub defs: Defs,
     pub textures: Textures,
     pub flats: Flats,
+    /// `texturetranslation` and `flattranslation`: what is drawn in place of
+    /// each wall texture and flat. Animations change them.
+    pub texture_translation: Vec<usize>,
+    pub flat_translation: Vec<i32>,
     /// `-nomonsters`, `-fast` and `-respawn`
     pub nomonsters: bool,
     pub fast: bool,
@@ -150,11 +154,15 @@ pub struct Game {
 impl Game {
     /// Reads the game data. No level is loaded yet.
     pub fn new(wad: Wad) -> Result<Game, String> {
+        let textures = Textures::new(&wad)?;
+        let flats = Flats::new(&wad)?;
         Ok(Game {
             mode: GameMode::of(&wad),
             defs: Defs::for_wad(&wad)?,
-            textures: Textures::new(&wad)?,
-            flats: Flats::new(&wad)?,
+            texture_translation: (0..textures.len()).collect(),
+            flat_translation: (0..flats.count as i32).collect(),
+            textures,
+            flats,
             wad,
             nomonsters: false,
             fast: false,
@@ -280,7 +288,7 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{info::*, level::MapThing, spec::Strobe, thinker::Thinker, wad::tests::build};
 
@@ -289,7 +297,7 @@ mod tests {
     }
 
     /// E1M1 is one square room, 256 wide, from (0, 0), with this special.
-    fn room(special: i16, things: &[&[i16]]) -> Game {
+    pub(crate) fn room(special: i16, things: &[&[i16]]) -> Game {
         let mut texture = [1i32, 8].map(i32::to_le_bytes).concat();
         texture.extend(b"SKY1\0\0\0\0");
         texture.extend(shorts(&[&[0, 0, 1, 1, 0, 0, 0]]));
