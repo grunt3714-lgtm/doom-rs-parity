@@ -6,9 +6,11 @@
 
 pub mod anims;
 mod attack;
+pub mod automap;
 pub mod bosses;
 pub mod case;
 pub mod ceilings;
+pub mod cheats;
 pub mod defs;
 pub mod deh;
 mod donut;

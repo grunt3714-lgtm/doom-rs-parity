@@ -1,10 +1,10 @@
 //! What the player sees (`D_Display` in `d_main.c`): the view, the border
 //! around it, the status bar and the messages in the original's order, and the
-//! melt when the picture changes completely. The menus are drawn over
-//! everything. The automap is not ported yet.
+//! melt when the picture changes completely. The automap takes the place of the
+//! view, and the menus are drawn over everything.
 
 use crate::{
-    finale, menu,
+    automap, finale, menu,
     game::{Game, GameMode, GameState},
     messages::Font,
     render::Renderer,
@@ -150,7 +150,8 @@ impl Display {
             let view = self.renderer.window();
             let x = view.x + (view.width - 68) / 2;
             let pause = Patch::new(game.wad.lump_by_name("M_PAUSE")?);
-            video::draw_patch(&mut self.screen, x, view.y + 4, pause)?;
+            let y = if game.automap.active { 4 } else { view.y + 4 };
+            video::draw_patch(&mut self.screen, x, y, pause)?;
         }
         self.draw_menu(game)?;
 
@@ -169,23 +170,32 @@ impl Display {
         })?;
 
         let fullscreen = view.height == HEIGHT as i32;
+        let on_map = game.automap.active;
+        if on_map {
+            automap::draw(game, &mut self.screen)?;
+        }
         let help_is_gone = self.help_was_on && !self.help;
         let refresh = wipe || (!fullscreen && self.fullscreen) || help_is_gone;
         if let Some(palette) = game.status.new_palette(&game.player) {
             self.set_palette(&game.wad, palette, game.menu.gamma)?;
         }
-        self.status.draw(game, &mut self.screen, !fullscreen, refresh)?;
+        self.status.draw(game, &mut self.screen, !fullscreen || on_map, refresh)?;
         self.fullscreen = fullscreen;
 
-        self.renderer.render_player_view(game, &mut self.screen)?;
+        if !on_map {
+            self.renderer.render_player_view(game, &mut self.screen)?;
+        }
         self.font.draw_message(game, &mut self.screen)?;
+        if on_map {
+            self.font.draw_title(game, &mut self.screen)?;
+        }
 
         if self.old_state != Some(GameState::Level) {
             self.view_was_active = false;
             self.fill_back_screen(game)?;
         }
-        if view.width != WIDTH as i32 {
-            // What a menu has left is wiped off.
+        if !on_map && view.width != WIDTH as i32 {
+            // What a menu or the map has left is wiped off.
             if game.menu.active || self.menu_was_active || !self.view_was_active {
                 self.border_frames = BORDER_FRAMES;
             }

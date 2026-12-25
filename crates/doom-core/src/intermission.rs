@@ -188,13 +188,16 @@ impl Game {
     }
 
     /// `G_DoCompleted`: the level is over.
-    pub(crate) fn do_completed(&mut self) {
+    pub(crate) fn do_completed(&mut self) -> Result<(), Stop> {
         self.action = GameAction::Nothing;
         self.player_finish_level();
+        if self.automap.active {
+            self.stop_automap()?;
+        }
         let commercial = self.mode == GameMode::Commercial;
         if !commercial && self.map == 8 {
             self.action = GameAction::Victory;
-            return;
+            return Ok(());
         }
         if !commercial && self.map == 9 {
             self.player.didsecret = true;
@@ -258,6 +261,7 @@ impl Game {
         self.intermission = Some(intermission);
         self.gamestate = GameState::Intermission;
         self.view_active = false;
+        Ok(())
     }
 
     /// `WI_Ticker`
@@ -321,6 +325,7 @@ impl Game {
         self.action = GameAction::Nothing;
         self.gamestate = GameState::Finale;
         self.view_active = false;
+        self.automap.active = false;
         self.finale_stage = FinaleStage::Text;
         self.finalecount = 0;
         let commercial = self.mode == GameMode::Commercial;
@@ -365,7 +370,7 @@ mod tests {
         (g.total_kills, g.player.killcount) = (4, 2);
         g.leveltime = 100 * TICRATE;
         g.exit_level();
-        g.do_completed();
+        g.do_completed().unwrap();
         assert_eq!((g.gamestate, g.next_map), (GameState::Intermission, 2));
         for tic in 1.. {
             g.player.cmd.buttons = if buttons_at.contains(&tic) { BT_USE } else { 0 };
@@ -397,7 +402,7 @@ mod tests {
         g.init_new(2, 1, 1).unwrap();
         g.player.cards[1] = true;
         g.map = 8;
-        g.do_completed();
+        g.do_completed().unwrap();
         assert_eq!((g.action, g.player.cards[1]), (GameAction::Victory, false));
         g.start_finale();
         g.player.cmd.buttons = BT_USE;
@@ -409,7 +414,7 @@ mod tests {
     fn the_player_stays_on_the_map() {
         let mut g = room(0, &[PLAYER]);
         g.init_new(2, 1, 1).unwrap();
-        g.do_completed();
+        g.do_completed().unwrap();
         assert!(!g.intermission.as_ref().unwrap().pointer_on);
         // The numbers at once, the map, the moment after it.
         for buttons in [0, BT_USE, 0, BT_USE, 0, BT_USE] {
@@ -417,7 +422,7 @@ mod tests {
             g.intermission_ticker();
         }
         // The original does not take it away before the next map.
-        g.do_completed();
+        g.do_completed().unwrap();
         assert!(g.intermission.as_ref().unwrap().pointer_on);
     }
 
@@ -441,14 +446,14 @@ mod tests {
         g.init_new(2, 1, 1).unwrap();
         let mut next = |episode, map, secret| {
             (g.episode, g.map, g.secret_exit) = (episode, map, secret);
-            g.do_completed();
+            g.do_completed().unwrap();
             g.next_map
         };
         assert_eq!([next(1, 3, true), next(1, 9, false), next(3, 9, false)], [9, 4, 7]);
         g.mode = GameMode::Commercial;
         let mut next = |map, secret| {
             (g.map, g.secret_exit) = (map, secret);
-            g.do_completed();
+            g.do_completed().unwrap();
             g.next_map
         };
         assert_eq!([next(15, true), next(31, true)], [31, 32]);

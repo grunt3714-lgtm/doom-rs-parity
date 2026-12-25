@@ -462,6 +462,8 @@ impl Game {
     /// The keys that work without a menu.
     fn menu_function_key(&mut self, key: i32) -> Result<bool, Stop> {
         match key {
+            // There they zoom.
+            KEY_DECSCREEN | KEY_INCSCREEN if self.automap.active => return Ok(false),
             KEY_DECSCREEN | KEY_INCSCREEN => {
                 self.menu_screen_size(i32::from(key == KEY_INCSCREEN))?;
                 self.menu_noise(SFX_STNMOV);

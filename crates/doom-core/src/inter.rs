@@ -128,7 +128,7 @@ impl Game {
     }
 
     /// `P_GivePower`
-    fn give_power(&mut self, power: usize) -> bool {
+    pub(crate) fn give_power(&mut self, power: usize) -> bool {
         let tics = match power {
             PW_INVULNERABILITY => INVULNTICS,
             PW_INVISIBILITY => {
@@ -320,6 +320,10 @@ impl Game {
             mobj.flags &= !MF_SOLID;
             self.player.state = PlayerState::Dead;
             self.drop_weapon()?;
+            // Nobody dies on the map.
+            if self.automap.active {
+                self.stop_automap()?;
+            }
         }
 
         let info = &self.defs.mobjinfo[kind];

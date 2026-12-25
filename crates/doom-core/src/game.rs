@@ -4,7 +4,9 @@
 
 use crate::{
     anims::PicAnims,
+    automap::Automap,
     ceilings::MAXCEILINGS,
+    cheats::CheatKeys,
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
@@ -267,6 +269,8 @@ pub struct Game {
     pub early_size: Option<(i32, bool)>,
     pub input: Input,
     pub menu: Menu,
+    pub typed: CheatKeys,
+    pub automap: Automap,
     /// Somebody plays, so the game can be saved and ended.
     pub usergame: bool,
     /// `viewactive`: a level is played, and its view is on the screen.
@@ -382,6 +386,8 @@ impl Game {
             early_size: None,
             input: Input::default(),
             menu: Menu::default(),
+            typed: CheatKeys::default(),
+            automap: Automap::default(),
             usergame: false,
             view_active: false,
             clock: 0,
@@ -459,6 +465,7 @@ impl Game {
         self.player.state = PlayerState::Reborn;
         self.usergame = true;
         self.demo = None;
+        self.automap.active = false;
         self.view_active = true;
         self.episode = episode;
         self.map = map;
