@@ -11,7 +11,7 @@ use crate::{
     stop::Stop,
     tables::{finecosine, point_to_angle2, Angle, ANG45, ANGLETOFINESHIFT, FINESINE},
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 /// `ONFLOORZ`: as a height, "on the floor".
@@ -629,7 +629,10 @@ impl Game {
         player.extralight = 0;
         player.fixedcolormap = 0;
         player.viewheight = VIEWHEIGHT;
-        self.setup_psprites()
+        self.setup_psprites()?;
+        self.start_status();
+        self.start_messages();
+        Ok(())
     }
 
     /// `P_SetThingPosition`: links a thing to the sector and the block it is

@@ -14,7 +14,7 @@ use crate::{
         finecosine, point_to_angle2, Angle, ANG180, ANG270, ANG90, ANGLETOFINESHIFT, FINESINE,
     },
     thinker::ThinkerId,
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 /// `TRACEANGLE`: how fast a revenant's missile turns.

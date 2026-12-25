@@ -7,7 +7,7 @@ use crate::{
     stop::Stop,
     tables::{finecosine, ANGLETOFINESHIFT, FINESINE},
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 impl Game {

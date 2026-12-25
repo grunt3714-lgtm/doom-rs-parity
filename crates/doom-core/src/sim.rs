@@ -37,16 +37,16 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
 }
 
 /// The directives of a case, as far as they are ported.
-struct Script {
-    tics: i32,
-    demo: Vec<u8>,
+pub(crate) struct Script {
+    pub tics: i32,
+    pub demo: Vec<u8>,
     /// What is done before a tic. Exits come before everything else.
-    acts: Vec<(i32, Act)>,
+    pub acts: Vec<(i32, Act)>,
 }
 
 /// What a case does to the game before a tic (`do_act`).
 #[derive(Clone, Copy)]
-enum Act {
+pub(crate) enum Act {
     /// `spawn`: a thing of this kind, so far before the player.
     Spawn(i32, i32),
     /// `act` with HOW 3: a special for the player's sector.
@@ -64,7 +64,7 @@ enum Act {
 }
 
 impl Script {
-    fn parse(case: &Case) -> Result<Script, Failure> {
+    pub fn parse(case: &Case) -> Result<Script, Failure> {
         let mut tics = 350;
         let mut demo = None;
         let mut acts = Vec::new();
@@ -132,9 +132,7 @@ fn run_tics(
             return Ok(());
         }
         n += 1;
-        for &(_, act) in acts.iter().filter(|(tic, _)| *tic == n) {
-            game.act(act)?;
-        }
+        game.act_at(n, acts)?;
         game.ticker()?;
         if game.gamestate == GameState::Level {
             renderer.render_player_view(game, &mut screen)?;
@@ -143,6 +141,12 @@ fn run_tics(
 }
 
 impl Game {
+    /// What the script does before a tic.
+    pub(crate) fn act_at(&mut self, tic: i32, acts: &[(i32, Act)]) -> Result<(), Stop> {
+        let mut now = acts.iter().filter(|(t, _)| *t == tic);
+        now.try_for_each(|&(_, act)| self.act(act))
+    }
+
     /// `do_act`
     fn act(&mut self, act: Act) -> Result<(), Stop> {
         if self.gamestate != GameState::Level {

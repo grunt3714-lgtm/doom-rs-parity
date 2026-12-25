@@ -13,7 +13,7 @@ use crate::{
     stop::Stop,
     tables::{point_to_angle2, ANG270, ANG45, ANG90},
     thinker::ThinkerId,
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 // `dirtype_t`: where a monster goes, in steps of 45 degrees.

@@ -7,7 +7,7 @@ use crate::{
     sounds::{SFX_PSTART, SFX_PSTOP, SFX_STNMOV},
     stop::Stop,
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 const PLATSPEED: Fixed = FRACUNIT;

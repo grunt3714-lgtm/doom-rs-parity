@@ -70,6 +70,19 @@ struct ViewSize {
     scalelight: [[u8; MAXLIGHTSCALE]; LIGHTLEVELS],
 }
 
+/// Where the view is on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// `viewwindowx`, `viewwindowy`
+    pub x: i32,
+    pub y: i32,
+    /// `viewwidth`: in low detail half of `width`.
+    pub columns: i32,
+    /// `scaledviewwidth`
+    pub width: i32,
+    pub height: i32,
+}
+
 /// The darkest table of a light level, before distance makes it brighter.
 fn start_map(light: usize) -> i32 {
     (LIGHTLEVELS - 1 - light) as i32 * 2 * NUMCOLORMAPS / LIGHTLEVELS as i32
@@ -288,6 +301,17 @@ impl Renderer {
     /// `R_ExecuteSetViewSize`
     pub fn set_view_size(&mut self, blocks: i32, low_detail: bool) {
         self.size = ViewSize::new(blocks, low_detail);
+    }
+
+    pub fn window(&self) -> Window {
+        let size = &self.size;
+        Window {
+            x: size.window.0,
+            y: size.window.1,
+            columns: size.width,
+            width: size.width << size.detailshift,
+            height: size.height,
+        }
     }
 
     /// `R_RenderPlayerView`: draws what the player sees on the screen, and

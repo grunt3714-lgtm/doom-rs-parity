@@ -143,7 +143,11 @@ impl Game {
         }
 
         match self.gamestate {
-            GameState::Level => self.level_ticker()?,
+            GameState::Level => {
+                self.level_ticker()?;
+                self.status_ticker();
+                self.message_ticker();
+            }
             GameState::Intermission => self.intermission_ticker(),
             GameState::Finale => self.finale_ticker(),
             GameState::DemoScreen => return Stop::unported("D_PageTicker"),

@@ -8,7 +8,7 @@ use crate::{
     sounds::{SFX_PSTOP, SFX_STNMOV},
     stop::Stop,
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 pub(crate) const FLOORSPEED: Fixed = FRACUNIT;

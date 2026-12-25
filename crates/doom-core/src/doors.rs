@@ -12,7 +12,7 @@ use crate::{
     stop::Stop,
     strings::{PD_BLUEK, PD_BLUEO, PD_REDK, PD_REDO, PD_YELLOWK, PD_YELLOWO},
     thinker::{Thinker, ThinkerId},
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 pub(crate) const VDOORSPEED: Fixed = 2 * FRACUNIT;

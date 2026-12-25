@@ -15,7 +15,7 @@ use crate::{
     strings::*,
     tables::{finecosine, point_to_angle2, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::ThinkerId,
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 /// `MAXHEALTH`: the most that a stimpack or a medikit gives.

@@ -15,7 +15,7 @@ use crate::{
     stop::Stop,
     tables::{finecosine, point_to_angle2, ANG180, ANGLETOFINESHIFT, FINESINE},
     thinker::ThinkerId,
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 /// The highest step that a thing can take.

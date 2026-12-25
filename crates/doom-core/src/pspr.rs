@@ -14,7 +14,7 @@ use crate::{
         FINESINE,
     },
     thinker::ThinkerId,
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 /// Places in `Player::psprites`: the weapon and the flash of its muzzle.

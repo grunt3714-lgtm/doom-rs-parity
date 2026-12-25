@@ -11,7 +11,7 @@ use crate::{
     spec::DoorKind,
     stop::Stop,
     thinker::ThinkerId,
-    unported::SoundOrigin,
+    sound::SoundOrigin,
 };
 
 /// The room in `braintargets`.
