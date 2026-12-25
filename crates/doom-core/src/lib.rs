@@ -9,12 +9,16 @@ pub mod defs;
 pub mod deh;
 pub mod fixed;
 pub mod fnv;
+pub mod game;
 mod gfx;
 pub mod info;
 pub mod items;
+pub mod level;
+mod map;
 mod math;
 pub mod midifile;
 pub mod mixer;
+pub mod mobj;
 mod mus;
 pub mod mus2mid;
 mod opl;
@@ -24,10 +28,12 @@ pub mod oplmusic;
 pub mod random;
 mod snd;
 pub mod sounds;
+pub mod spec;
 pub mod sprites;
 pub mod strings;
 pub mod tables;
 pub mod textures;
+pub mod thinker;
 pub mod video;
 pub mod wad;
 
@@ -53,7 +59,7 @@ pub fn run(mode: &str, case: &Case, load: LoadWad) -> Result<String, Failure> {
         "wad" => wad::run(case, load),
         "tables" => defs::run(case, load),
         "gfx" => gfx::run(case, load),
-        "map" => Err(Failure::NotImplemented("map")),
+        "map" => map::run(case, load),
         "view" => Err(Failure::NotImplemented("view")),
         "mus" => mus::run(case),
         "opl" => opl::run(case),
