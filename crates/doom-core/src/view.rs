@@ -22,10 +22,6 @@ pub fn run(case: &Case, load: LoadWad) -> Result<String, Failure> {
     let iwad = case
         .first("iwad")
         .ok_or_else(|| Failure::Bad("the case names no iwad".into()))?;
-    let views = case.lines.iter().filter_map(|l| numbers::<4>(l, "view"));
-    if views.into_iter().any(|[.., things]| things != 0) {
-        return Err(Failure::NotImplemented("view with things"));
-    }
     let wad = load(iwad).and_then(Wad::new).map_err(Failure::Bad)?;
     let mut out = String::new();
     // From here on an error is one that stops the original, too.
@@ -52,8 +48,13 @@ fn probe_all(wad: Wad, case: &Case, out: &mut String) -> Result<(), String> {
         if let Some([episode, map, skill]) = numbers(line, "map") {
             game.init_new(skill, episode, map)?;
             let _ = writeln!(out, "map {episode} {map} {skill}");
-        } else if let Some([x, y, angle, _]) = numbers(line, "view") {
+        } else if let Some([x, y, angle, things]) = numbers(line, "view") {
             place_player(&mut game, x, y, angle)?;
+            if things == 0 {
+                for sector in &mut game.level.sectors {
+                    sector.thinglist = None;
+                }
+            }
             screen.fill(0);
             renderer.render_player_view(&mut game, &mut screen)?;
             let _ = writeln!(out, "view {:016x}", fnv::fnv(fnv::INIT, &screen));
@@ -103,12 +104,5 @@ mod tests {
         assert_eq!(numbers("view 1 -2 3 0", "view"), Some([1, -2, 3, 0]));
         assert_eq!(numbers::<4>("view 1 2 3", "view"), None);
         assert_eq!(numbers::<3>("view 1 2 3", "map"), None);
-    }
-
-    #[test]
-    fn views_with_things_are_not_ported_yet() {
-        let case = Case::parse("iwad doom1\nmap 1 1 2\nview 1 2 3 0\nview 1 2 3 1\n");
-        let load = |_: &str| Err(String::new());
-        assert!(matches!(run(&case, &load), Err(Failure::NotImplemented(_))));
     }
 }

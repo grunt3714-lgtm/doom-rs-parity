@@ -1,7 +1,7 @@
 //! The 3D view (`r_main.c`, `r_bsp.c`): the tables that depend on the size of
 //! the view, and the walk through the level from near to far. Walls are in
-//! `segs`, floors, ceilings and the sky in `planes`, pixels in `draw`. Things
-//! are not drawn yet.
+//! `segs`, floors, ceilings and the sky in `planes`, things in `things`, pixels
+//! in `draw`.
 //!
 //! Errors are the original's fatal errors. What it keeps in global variables
 //! from one wall or frame to the next, and may use again, is in `Renderer`.
@@ -9,6 +9,7 @@
 mod draw;
 mod planes;
 mod segs;
+mod things;
 
 pub use segs::{Clip, DrawSeg, SIL_BOTTOM, SIL_TOP};
 
@@ -16,6 +17,7 @@ use crate::{
     fixed::{self, Fixed, FRACBITS, FRACUNIT},
     game::Game,
     level::{Sector, BOXBOTTOM, BOXLEFT, BOXRIGHT, BOXTOP, NF_SUBSECTOR},
+    sprites::{Sprites, SPRITE_NAMES},
     tables::{
         finecosine, point_to_angle2, Angle, ANG180, ANG90, ANGLETOFINESHIFT, FINEANGLES, FINESINE,
         FINETANGENT,
@@ -57,6 +59,7 @@ struct ViewSize {
     centerxfrac: Fixed,
     centeryfrac: Fixed,
     projection: Fixed,
+    pspritescale: Fixed,
     pspriteiscale: Fixed,
     clipangle: Angle,
     viewangletox: Vec<i32>,
@@ -100,6 +103,7 @@ impl ViewSize {
             centerxfrac,
             centeryfrac: centery << FRACBITS,
             projection: centerxfrac,
+            pspritescale: FRACUNIT * width / WIDTH as i32,
             pspriteiscale: FRACUNIT * WIDTH as i32 / width,
             clipangle: 0,
             viewangletox: Vec::new(),
@@ -243,6 +247,14 @@ pub struct Renderer {
     floorclip: [i16; WIDTH],
     ceilingclip: [i16; WIDTH],
     edges: segs::Edges,
+    sprites: Sprites,
+    /// `vissprites`: the things that may be visible in this frame.
+    vissprites: Vec<things::VisSprite>,
+    /// The sectors whose things have been noted in this frame (`validcount`).
+    sectors_seen: Vec<bool>,
+    /// The place in the pattern of the shadow effect. It goes on from frame to
+    /// frame.
+    fuzzpos: usize,
 }
 
 impl Renderer {
@@ -266,6 +278,10 @@ impl Renderer {
             floorclip: [0; WIDTH],
             ceilingclip: [0; WIDTH],
             edges: segs::Edges::default(),
+            sprites: Sprites::new(wad, &SPRITE_NAMES)?,
+            vissprites: Vec::new(),
+            sectors_seen: Vec::new(),
+            fuzzpos: 0,
         })
     }
 
@@ -290,6 +306,9 @@ impl Renderer {
         });
         self.drawsegs.clear();
         self.clear_planes();
+        self.vissprites.clear();
+        self.sectors_seen.clear();
+        self.sectors_seen.resize(game.level.sectors.len(), false);
 
         match game.level.nodes.len() {
             0 => self.subsector(game, screen, 0)?,
@@ -579,7 +598,7 @@ impl Renderer {
         } else {
             None
         };
-        // `R_AddSprites` belongs here.
+        self.add_sprites(game, sub.sector)?;
 
         let first = sub.firstline as usize;
         for seg in first..first + sub.numlines.max(0) as usize {
@@ -619,7 +638,9 @@ mod tests {
     /// Light tables that make every pixel of a picture `color`.
     fn renderer(color: u8, blocks: i32, low_detail: bool) -> Renderer {
         let maps = vec![color; 34 * 256];
-        let wad = Wad::new(build(b"IWAD", &[(b"COLORMAP", &maps)])).unwrap();
+        let lumps: [(&[u8], &[u8]); 3] =
+            [(b"COLORMAP", &maps), (b"S_START", b""), (b"S_END", b"")];
+        let wad = Wad::new(build(b"IWAD", &lumps)).unwrap();
         Renderer::new(&wad, blocks, low_detail).unwrap()
     }
 

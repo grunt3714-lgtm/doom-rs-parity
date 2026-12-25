@@ -1,8 +1,11 @@
 //! Walls (`r_segs.c`), and textures with holes in the middle of two-sided
-//! lines, which are drawn after everything else (`R_DrawMaskedColumn` and the
-//! last part of `R_DrawMasked` in `r_things.c`).
+//! lines, which are drawn together with the things (`R_DrawMaskedColumn` in
+//! `r_things.c`).
 
-use super::{draw::WallColumn, Renderer, Room, LIGHTSCALESHIFT, MAXLIGHTSCALE};
+use super::{
+    draw::{Paint, WallColumn},
+    Renderer, Room, LIGHTSCALESHIFT, MAXLIGHTSCALE,
+};
 use crate::{
     fixed::{self, Fixed, FRACBITS, FRACUNIT},
     game::Game,
@@ -174,7 +177,7 @@ impl Renderer {
     }
 
     /// Row limits for column `x` of a clip.
-    fn clip_at(&self, clip: Option<Clip>, x: i32) -> i32 {
+    pub(super) fn clip_at(&self, clip: Option<Clip>, x: i32) -> i32 {
         match clip {
             Some(Clip::NegOne) | None => -1,
             Some(Clip::ViewHeight) => self.size.height,
@@ -530,19 +533,9 @@ impl Renderer {
         Ok(())
     }
 
-    /// `R_DrawMasked` for a view without things: the middle textures with
-    /// holes, the last wall first.
-    pub(super) fn draw_masked(&mut self, game: &Game, screen: &mut [u8]) -> Result<(), String> {
-        for n in (0..self.drawsegs.len()).rev() {
-            let (x1, x2) = (self.drawsegs[n].x1, self.drawsegs[n].x2);
-            self.render_masked_seg_range(game, screen, n, x1, x2)?;
-        }
-        Ok(())
-    }
-
     /// `R_RenderMaskedSegRange`: draws those columns of a drawseg's middle
     /// texture, if it has one, that are not drawn yet.
-    fn render_masked_seg_range(
+    pub(super) fn render_masked_seg_range(
         &mut self,
         game: &Game,
         screen: &mut [u8],
@@ -596,7 +589,7 @@ impl Renderer {
                 self.clip_at(ds.sprtopclip, x),
                 self.clip_at(ds.sprbottomclip, x),
             );
-            self.draw_masked_column(screen, c, scale, limits)?;
+            self.draw_masked_column(screen, c, scale, limits, Paint::Plain)?;
             self.openings[at] = DRAWN;
         }
         Ok(())
@@ -604,12 +597,13 @@ impl Renderer {
 
     /// `R_DrawMaskedColumn`: draws the posts that start at `c.source`, between
     /// the rows `above` and `below`.
-    fn draw_masked_column(
-        &self,
+    pub(super) fn draw_masked_column(
+        &mut self,
         screen: &mut [u8],
         c: WallColumn,
         scale: Fixed,
         (above, below): (i32, i32),
+        paint: Paint,
     ) -> Result<(), String> {
         let topscreen = self
             .size
@@ -625,7 +619,7 @@ impl Renderer {
                 source: post.pixels,
                 ..c
             };
-            self.draw_column(screen, &c)?;
+            self.paint_column(screen, &c, paint)?;
         }
         Ok(())
     }

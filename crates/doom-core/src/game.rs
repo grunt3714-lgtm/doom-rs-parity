@@ -6,7 +6,7 @@ use crate::{
     defs::Defs,
     fixed::{Fixed, FRACUNIT},
     info::{MT_BRUISERSHOT, MT_HEADSHOT, MT_TROOPSHOT, S_SARG_PAIN2, S_SARG_RUN1},
-    items::{AM_CLIP, NUMAMMO, NUMWEAPONS, WP_FIST, WP_PISTOL},
+    items::{AM_CLIP, NUMAMMO, NUMPOWERS, NUMPSPRITES, NUMWEAPONS, WP_FIST, WP_PISTOL},
     level::{self, Level},
     random::Random,
     textures::{Flats, Textures},
@@ -61,6 +61,16 @@ pub enum PlayerState {
     Reborn,
 }
 
+/// `pspdef_t`: a picture in front of the player, the weapon or its flash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Psprite {
+    /// An `S_` number; `None` is not active.
+    pub state: Option<i32>,
+    pub tics: i32,
+    pub sx: Fixed,
+    pub sy: Fixed,
+}
+
 /// `player_t`, as far as starting a level needs it.
 #[derive(Debug, Clone, Default)]
 pub struct Player {
@@ -88,6 +98,10 @@ pub struct Player {
     pub bonuscount: i32,
     pub extralight: i32,
     pub fixedcolormap: i32,
+    /// Tics left of each power-up (`PW_` numbers).
+    pub powers: [i32; NUMPOWERS],
+    /// The weapon and its flash.
+    pub psprites: [Psprite; NUMPSPRITES],
 }
 
 impl Player {

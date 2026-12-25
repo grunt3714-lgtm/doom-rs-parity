@@ -1277,6 +1277,11 @@ pub const MT_MISC85: usize = 135;
 pub const MT_MISC86: usize = 136;
 pub const NUMMOBJTYPES: usize = 137;
 
+/// The bits of `State::frame` that are the frame's number.
+pub const FF_FRAMEMASK: i32 = 0x7fff;
+/// The bit of `State::frame` for a picture that is always bright.
+pub const FF_FULLBRIGHT: i32 = 0x8000;
+
 // Thing flags (`mobjflag_t` in p_mobj.h, which describes them).
 pub const MF_SPECIAL: i32 = 1;
 pub const MF_SOLID: i32 = 2;
