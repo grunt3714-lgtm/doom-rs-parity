@@ -92,7 +92,8 @@ fn play(wad: Wad, script: Script, out: &mut String) -> Result<(), Stop> {
     let mut renderer = Renderer::new(&wad, SCREENBLOCKS, false)?;
     let mut game = Game::new(wad)?;
     game.play_demo(script.demo)?;
-    run_tics(&mut game, &mut renderer, script.tics, &script.acts, out).map_err(|stop| game.ending(stop))
+    run_tics(&mut game, &mut renderer, script.tics, &script.acts, out)
+        .map_err(|stop| game.ending(stop))
 }
 
 /// Every tic is drawn, though nobody sees it: drawing marks the lines that the
